@@ -1,0 +1,584 @@
+::  arizona: a live price index for arizona iced tea.
+::
+::    every reference price we can reach, normalized to what one 22 oz
+::    big can costs (price / fl oz * 22), and the median of those is the
+::    index. the can still says 99¢; the index says what it really costs.
+::
+::      store     drinkarizona.com (shopify, /collections/drinks/products.json)
+::      crowd     open prices (prices.openfoodfacts.org): shelf tags people
+::                photographed, one ref per barcode per shop, newest wins
+::      sighting  prices the owner logs by hand
+::      msrp      the 99¢ printed on the can (baseline, not in the median)
+::
+::    owner-only json api under /apps/arizona/api:
+::
+::      GET   /state             refs, per-ref price history, index history
+::      POST  /refresh           fetch every source now
+::      POST  /sighting          {name where price oz count date?}
+::      POST  /sighting/del      {key}
+::
+/+  default-agent, dbug, server
+|%
++$  ref
+  $:  key=@t
+      src=@tas                         ::  %store %crowd %sight
+      name=@t
+      where=@t
+      url=@t
+      cents=@ud                        ::  shelf price, hundredths of cur
+      cur=@t
+      oz=@ud                           ::  fl oz per unit, tenths
+      count=@ud                        ::  units in the pack
+      sale=?
+      live=?                           ::  in stock (store) / current
+      seen=@da
+  ==
++$  snap  [at=@da all=@ud store=@ud crowd=@ud sight=@ud n=@ud]
++$  versioned-state  $%(state-0)
++$  state-0
+  $:  %0
+      refs=(map @t ref)
+      hist=(map @t (map @da @ud))      ::  key -> observed prices
+      index=(list snap)                ::  newest first
+      codes=(list @t)                  ::  open prices barcodes to fetch
+      busy=@ud
+      timer=(unit @da)
+      last=@da
+      next=@ud                         ::  sighting ids
+      error=@t
+  ==
++$  card  card:agent:gall
+::
+++  every       ~h6
+++  max-busy    4
+++  max-snaps   4.000
+++  crowd-days  ~d365
+++  store-url   'https://drinkarizona.com/collections/drinks/products.json?limit=250'
+++  op-base     'https://prices.openfoodfacts.org/api/v1/'
+::  gs1 prefixes: ferolito vultaggio (us) and the eu licensee; the brand
+::  search also turns up hot sauce and peanut butter called arizona
+++  prefixes    `(list tape)`~["0613008" "8718612"]
+--
+::
+%-  agent:dbug
+=|  state-0
+=*  state  -
+^-  agent:gall
+=<
+|_  =bowl:gall
++*  this  .
+    def   ~(. (default-agent this %|) bowl)
+    hc    ~(. +> bowl)
+++  on-init
+  ^-  (quip card _this)
+  =/  t  (add now.bowl ~s3)
+  :_  this(timer `t)
+  :~  [%pass /eyre/connect %arvo %e %connect [~ /apps/arizona] dap.bowl]
+      [%pass /tick %arvo %b %wait t]
+  ==
+++  on-save  !>(state)
+++  on-load
+  |=  old=vase
+  ^-  (quip card _this)
+  =.  state  !<(versioned-state old)
+  ?^  timer  `this
+  =/  t  (add now.bowl ~s3)
+  :_  this(timer `t)
+  [%pass /tick %arvo %b %wait t]~
+++  on-poke
+  |=  [=mark =vase]
+  ^-  (quip card _this)
+  ?.  ?=(%handle-http-request mark)  (on-poke:def mark vase)
+  =+  !<([eyre-id=@ta req=inbound-request:eyre] vase)
+  =^  cards  state  (handle:hc eyre-id req)
+  [cards this]
+++  on-watch
+  |=  =path
+  ^-  (quip card _this)
+  ?:  ?=([%http-response @ ~] path)  `this
+  (on-watch:def path)
+++  on-arvo
+  |=  [=wire =sign-arvo]
+  ^-  (quip card _this)
+  ?+    wire  (on-arvo:def wire sign-arvo)
+      [%eyre %connect ~]  `this
+  ::
+      [%tick ~]
+    ?.  ?=([%behn %wake *] sign-arvo)  `this
+    =/  t  (add now.bowl every)
+    =^  cards  state  refresh:hc
+    [[[%pass /tick %arvo %b %wait t] cards] this(timer `t)]
+  ::
+      [%get *]
+    ?.  ?=([%iris %http-response *] sign-arvo)  `this
+    =/  res  client-response.sign-arvo
+    ?:  ?=(%progress -.res)  `this
+    =/  body=(unit json)
+      ?.  ?=(%finished -.res)  ~
+      ?.  =(200 status-code.response-header.res)  ~
+      ?~  full-file.res  ~
+      (de:json:html q.data.u.full-file.res)
+    =^  cards  state  (take:hc t.wire body)
+    [cards this]
+  ==
+++  on-peek
+  |=  =path
+  ^-  (unit (unit cage))
+  ?+  path  (on-peek:def path)
+    [%x %refs ~]   ``noun+!>(refs)
+    [%x %index ~]  ``noun+!>(index)
+  ==
+++  on-agent  on-agent:def
+++  on-leave  on-leave:def
+++  on-fail   on-fail:def
+--
+::
+|_  =bowl:gall
+::
+::  fetching
+::
+++  refresh
+  ^-  (quip card state-0)
+  ?:  (gth busy 0)  `state
+  =.  error  ''
+  :_  state(busy 2, codes ~)
+  :~  (get /get/store store-url)
+      %+  get  /get/products
+      (cat 3 op-base 'products?brands__like=arizona&price_count__gte=1&size=100')
+  ==
+::
+++  get
+  |=  [=wire url=@t]
+  ^-  card
+  :*  %pass  wire  %arvo  %i  %request
+      [%'GET' url ~[['user-agent' 'arizona (urbit)'] ['accept' 'application/json']] ~]
+      *outbound-config:iris
+  ==
+::
+++  take
+  |=  [=wire res=(unit json)]
+  ^-  (quip card state-0)
+  =.  busy  ?:(=(0 busy) 0 (dec busy))
+  =.  state
+    ?+  wire  state
+      [%store ~]       (take-store res)
+      [%products ~]    (take-products res)
+      [%prices @ ~]    (take-prices i.t.wire res)
+    ==
+  =^  cards  state  fill
+  ?.  &(=(0 busy) ?=(~ codes))  [cards state]
+  =.  last  now.bowl
+  [cards snapshot]
+::
+::  +fill: keep up to max-busy barcode requests going
+::
+++  fill
+  ^-  (quip card state-0)
+  =|  cards=(list card)
+  |-
+  ?~  codes  [cards state]
+  ?:  (gte busy max-busy)  [cards state]
+  =/  url
+    (rap 3 op-base 'prices?product_code=' i.codes '&size=100&order_by=-date' ~)
+  $(codes t.codes, busy +(busy), cards [(get /get/prices/[i.codes] url) cards])
+::
+++  fail
+  |=  what=@t
+  ^+  state
+  =.  error  ?:(=('' error) what (rap 3 error '; ' what ~))
+  state
+::
+::  drinkarizona.com: one ref per product, the first variant's price
+::
+++  take-store
+  |=  res=(unit json)
+  ^+  state
+  =/  ps  (field (fall res ~) 'products')
+  ?.  ?=([%a *] ps)  (fail 'drinkarizona.com unreachable')
+  =/  new=(list ref)  (murn p.ps store-ref)
+  ?~  new  (fail 'drinkarizona.com returned no drinks')
+  ::  products gone from the store stay listed, marked out of stock
+  =.  refs
+    %-  ~(urn by refs)
+    |=  [k=@t r=ref]
+    ?.  =(%store src.r)  r
+    r(live |)
+  =/  l=(list ref)  new
+  |-
+  ?~  l  state
+  =/  old  (~(get by refs) key.i.l)
+  =?  hist  |(?=(~ old) !=(cents.u.old cents.i.l))
+    (add-hist key.i.l now.bowl cents.i.l)
+  $(l t.l, refs (~(put by refs) key.i.l i.l))
+::
+++  store-ref
+  |=  p=json
+  ^-  (unit ref)
+  =/  title  (fall (str (field p 'title')) '')
+  =/  handle  (fall (str (field p 'handle')) '')
+  =/  vs  (field p 'variants')
+  ?.  ?=([%a ^] vs)  ~
+  =/  v  i.p.vs
+  =/  c  (biff (str (field v 'price')) cents)
+  ?~  c  ~
+  ?:  =(0 u.c)  ~
+  =/  [oz=@ud count=@ud]  (size title)
+  ?:  =(0 oz)  ~
+  =/  tt  (trip title)
+  =/  lo  (cass tt)
+  ::  partner brands the store also sells
+  ?:  (lien `(list tape)`~["ferrarelle" "sun-maid" "jumex"] |=(b=tape ?=(^ (find b lo))))  ~
+  =/  cut  (find " | " tt)
+  :-  ~
+  :*  (cat 3 'az:' handle)
+      %store
+      ?~(cut title (crip (scag u.cut tt)))
+      'drinkarizona.com'
+      (cat 3 'https://drinkarizona.com/products/' handle)
+      u.c
+      'USD'
+      oz
+      count
+      |
+      =([%b &] (field v 'available'))
+      now.bowl
+  ==
+::
+::  open prices: arizona barcodes that have prices
+::
+++  take-products
+  |=  res=(unit json)
+  ^+  state
+  =/  ps  (field (fall res ~) 'items')
+  ?.  ?=([%a *] ps)  (fail 'open prices unreachable')
+  =.  codes
+    %+  murn  p.ps
+    |=  p=json
+    =/  c  (str (field p 'code'))
+    ?~  c  ~
+    ?.  (lien prefixes |=(x=tape =(x (scag 7 (trip u.c)))))  ~
+    c
+  state
+::
+++  take-prices
+  |=  [code=@t res=(unit json)]
+  ^+  state
+  =/  ps  (field (fall res ~) 'items')
+  ?.  ?=([%a *] ps)  (fail (cat 3 'open prices failed for ' code))
+  =/  new=(list ref)  (murn p.ps crowd-ref)
+  |-
+  ?~  new  state
+  =*  r  i.new
+  =.  hist  (add-hist key.r seen.r cents.r)
+  =/  old  (~(get by refs) key.r)
+  =?  refs  |(?=(~ old) (gte seen.r seen.u.old))
+    (~(put by refs) key.r r)
+  $(new t.new)
+::
+++  crowd-ref
+  |=  p=json
+  ^-  (unit ref)
+  ?.  =([%s 'PRODUCT'] (field p 'type'))  ~
+  =/  code  (str (field p 'product_code'))
+  =/  c  (biff (nstr (field p 'price')) cents)
+  =/  d  (biff (str (field p 'date')) ymd)
+  =/  id  (nstr (field p 'id'))
+  ?.  &(?=(^ code) ?=(^ c) ?=(^ d) ?=(^ id))  ~
+  =/  prod  (field p 'product')
+  =/  loc  (field p 'location')
+  =/  lid  (fall (nstr (field p 'location_id')) '0')
+  =/  qty  (biff (nstr (field prod 'product_quantity')) |=(t=@t (rush t dem)))
+  =/  qu  (fall (str (field prod 'product_quantity_unit')) '')
+  ::  grams are close enough to ml for iced tea
+  =/  oz=@ud
+    ?~  qty  0
+    ?.  |(=('ml' qu) =('g' qu))  0
+    (div (add (mul u.qty 100.000) 147.867) 295.735)
+  =/  name
+    =/  a  (fall (str (field prod 'product_name')) '')
+    ?.  =('' a)  a
+    (fall (str (field p 'product_name')) u.code)
+  =/  shop  (fall (str (field loc 'osm_name')) '')
+  =/  city  (fall (str (field loc 'osm_address_city')) '')
+  =/  cc  (fall (str (field loc 'osm_address_country_code')) '')
+  :-  ~
+  :*  (rap 3 'op:' u.code ':' lid ~)
+      %crowd
+      name
+      (rap 3 shop ?:(=('' city) '' ', ') city ?:(=('' cc) '' ' ') cc ~)
+      (cat 3 'https://prices.openfoodfacts.org/prices/' u.id)
+      u.c
+      (fall (str (field p 'currency')) 'USD')
+      oz
+      1
+      =([%b &] (field p 'price_is_discounted'))
+      &
+      u.d
+  ==
+::
+++  add-hist
+  |=  [k=@t at=@da c=@ud]
+  ^+  hist
+  (~(put by hist) k (~(put by (~(gut by hist) k ~)) at c))
+::
+::  the index
+::
+::  +bce: big can equivalent, tenths of a cent: price per fl oz * 22
+::
+++  bce
+  |=  r=ref
+  ^-  @ud
+  ?:  |(=(0 oz.r) =(0 count.r))  0
+  (div (mul cents.r 2.200) (mul oz.r count.r))
+::
+++  counted
+  |=  r=ref
+  ^-  ?
+  ?&  =('USD' cur.r)
+      (gth (bce r) 0)
+      ?:  =(%store src.r)  live.r
+      (gte seen.r (sub now.bowl crowd-days))
+  ==
+::
+++  median
+  |=  l=(list @ud)
+  ^-  @ud
+  ?~  l  0
+  =/  s  (sort `(list @ud)`l lth)
+  =/  n  (lent s)
+  ?.  =(0 (mod n 2))  (snag (div n 2) s)
+  (div (add (snag (dec (div n 2)) s) (snag (div n 2) s)) 2)
+::
+++  snapshot
+  ^+  state
+  =/  rs  (skim ~(val by refs) counted)
+  =/  of  |=(s=@tas (median (turn (skim rs |=(r=ref =(s src.r))) bce)))
+  =/  s=snap
+    [now.bowl (median (turn rs bce)) (of %store) (of %crowd) (of %sight) (lent rs)]
+  state(index `(list snap)`(scag max-snaps `(list snap)`[s index]))
+::
+::  sightings
+::
+++  add-sighting
+  |=  j=json
+  ^+  state
+  =/  name  (str (field j 'name'))
+  =/  where  (fall (str (field j 'where')) '')
+  =/  c  (biff (nstr (field j 'price')) cents)
+  =/  oz  (biff (nstr (field j 'oz')) |=(t=@t (bind (cents t) |=(x=@ud (div x 10)))))
+  =/  count  (fall (num (field j 'count')) 1)
+  =/  d  (biff (str (field j 'date')) ymd)
+  ?.  &(?=(^ name) ?=(^ c) ?=(^ oz))  state
+  ?:  |(=(0 u.oz) =(0 count) (gth (met 3 u.name) 200) (gth (met 3 where) 200))  state
+  =/  key  (cat 3 'me:' (scot %ud next))
+  =/  at  (fall d now.bowl)
+  =/  r=ref
+    [key %sight u.name where '' u.c 'USD' u.oz count | & at]
+  =.  next  +(next)
+  =.  refs  (~(put by refs) key r)
+  =.  hist  (add-hist key at u.c)
+  snapshot
+::
+::  http
+::
+++  handle
+  |=  [eyre-id=@ta req=inbound-request:eyre]
+  ^-  (quip card state-0)
+  =/  give  (cury give-simple-payload:app:server eyre-id)
+  =/  rl  (parse-request-line:server url.request.req)
+  ?.  authenticated.req
+    ?:  ?=([%apps %arizona %api *] site.rl)  [(give [[403 ~] ~]) state]
+    [(give (login-redirect:gen:server request.req)) state]
+  =/  site=(list @t)
+    ?.(?=([%apps %arizona *] site.rl) ~ t.t.site.rl)
+  =*  method  method.request.req
+  =/  body=json
+    ?~  body.request.req  ~
+    ?.  (lte p.u.body.request.req 4.096)  ~
+    (fall (de:json:html q.u.body.request.req) ~)
+  ?+    site  [(give not-found:gen:server) state]
+      ~           [(give (ok 'text/html' (file /web/index/html))) state]
+      [%$ ~]      [(give (ok 'text/html' (file /web/index/html))) state]
+      [%app ~]    [(give (ok 'text/javascript' (file /web/app/js))) state]
+      [%style ~]  [(give (ok 'text/css' (file /web/style/css))) state]
+      [%can ~]    [(give (ok 'image/svg+xml' (file /web/can/svg))) state]
+  ::
+      [%api %state ~]
+    [(give (json-response:gen:server state-json)) state]
+  ::
+      [%api %refresh ~]
+    ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
+    =^  cards  state  refresh
+    [(weld cards (give [[204 ~] ~])) state]
+  ::
+      [%api %sighting ~]
+    ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
+    =.  state  (add-sighting body)
+    [(give (json-response:gen:server state-json)) state]
+  ::
+      [%api %sighting %del ~]
+    ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
+    =/  k  (fall (str (field body 'key')) '')
+    ?.  =('me:' (end [3 3] k))  [(give [[400 ~] ~]) state]
+    =.  refs  (~(del by refs) k)
+    =.  hist  (~(del by hist) k)
+    =.  state  snapshot
+    [(give (json-response:gen:server state-json)) state]
+  ==
+::
+++  ok
+  |=  [type=@t =octs]
+  ^-  simple-payload:http
+  [[200 ['content-type' type]~] `octs]
+++  file
+  |=  =path
+  ^-  octs
+  (as-octs:mimes:html .^(@t %cx (weld /(scot %p our.bowl)/[q.byk.bowl]/(scot %da now.bowl) path)))
+::
+::  parsing
+::
+::  +decimal: leading decimal number of a tape, times 10^places, and the rest
+::
+++  decimal
+  |=  [t=tape places=@ud]
+  ^-  (unit [@ud tape])
+  =/  int  0
+  =/  frac  0
+  =/  fd  0
+  =/  dot  |
+  =/  any  |
+  |-  ^-  (unit [@ud tape])
+  =/  done=(unit [@ud tape])
+    ?.  any  ~
+    `[(add (mul int (pow 10 places)) (mul frac (pow 10 (sub places fd)))) t]
+  ?~  t  done
+  ?:  &((gte i.t '0') (lte i.t '9'))
+    =/  d  (sub i.t '0')
+    ?.  dot  $(int (add (mul 10 int) d), any &, t t.t)
+    ?:  (gte fd places)  $(t t.t)
+    $(frac (add (mul 10 frac) d), fd +(fd), t t.t)
+  ?:  &(=('.' i.t) !dot)  $(dot &, t t.t)
+  done
+::
+++  cents
+  |=  t=@t
+  ^-  (unit @ud)
+  =/  r  (decimal (trip t) 2)
+  ?~  r  ~
+  ?.  =(~ +.u.r)  ~
+  `-.u.r
+::
+::  +size: fl oz (tenths) and pack count from a title like
+::  "Green Tea | 20 oz. Tall Boy / 12-pack"
+::
+++  size
+  |=  title=@t
+  ^-  [@ud @ud]
+  =/  ts=(list tape)  (tokens (cass (trip title)))
+  =/  oz  0
+  =/  count  1
+  |-  ^-  [@ud @ud]
+  ?~  ts  [oz count]
+  =/  r  (decimal i.ts 1)
+  ?~  r  $(ts t.ts)
+  =/  [n=@ud rest=tape]  u.r
+  =/  nxt=tape  ?~(t.ts ~ i.t.ts)
+  =?  oz  ?&  =(0 oz)
+              ?|  =("oz" (scag 2 rest))
+                  =("fl" (scag 2 rest))
+                  &(=(~ rest) |(=("oz" (scag 2 nxt)) =("fl" (scag 2 nxt))))
+          ==  ==
+    n
+  =?  count  |(=("-pack" rest) =("-count" rest))  (div n 10)
+  $(ts t.ts)
+::
+++  tokens
+  |=  t=tape
+  ^-  (list tape)
+  =/  seps  (silt " /|(),")
+  =|  cur=tape
+  =|  out=(list tape)
+  |-  ^-  (list tape)
+  ?~  t  (flop ?~(cur out [(flop cur) out]))
+  ?:  (~(has in seps) i.t)
+    $(t t.t, cur ~, out ?~(cur out [(flop cur) out]))
+  $(t t.t, cur [i.t cur])
+::
+++  ymd
+  |=  t=@t
+  ^-  (unit @da)
+  =/  r  (rush (end [3 10] t) ;~((glue hep) dem dem dem))
+  ?~  r  ~
+  =/  [y=@ud m=@ud d=@ud]  u.r
+  ?.  &((gte m 1) (lte m 12) (gte d 1) (lte d 31) (gte y 1.970))  ~
+  `(year [[& y] m [d 0 0 0 ~]])
+::
+::  json
+::
+++  field
+  |=  [j=json k=@t]
+  ^-  json
+  ?.  ?=([%o *] j)  ~
+  (fall (~(get by p.j) k) ~)
+++  num
+  |=  j=json
+  ^-  (unit @ud)
+  ?.  ?=([%n *] j)  ~
+  (rush p.j dem)
+++  str
+  |=  j=json
+  ^-  (unit @t)
+  ?.(?=([%s *] j) ~ `p.j)
+::  number or string, as text
+++  nstr
+  |=  j=json
+  ^-  (unit @t)
+  ?+  j  ~
+    [%n *]  `p.j
+    [%s *]  `p.j
+  ==
+::
+++  state-json
+  ^-  json
+  =,  enjs:format
+  %-  pairs
+  :~  ship+s+(scot %p our.bowl)
+      last+?:(=(*@da last) ~ (sect last))
+      next+?~(timer ~ (sect u.timer))
+      busy+(numb (add busy (lent codes)))
+      error+s+error
+      :-  %refs
+      :-  %a
+      %+  turn  ~(val by refs)
+      |=  r=ref
+      %-  pairs
+      :~  key+s+key.r
+          src+s+src.r
+          name+s+name.r
+          where+s+where.r
+          url+s+url.r
+          cents+(numb cents.r)
+          cur+s+cur.r
+          oz+(numb oz.r)
+          count+(numb count.r)
+          sale+b+sale.r
+          live+b+live.r
+          seen+(sect seen.r)
+          bce+(numb (bce r))
+          in+b+(counted r)
+      ==
+      :-  %hist
+      %-  pairs
+      %+  turn  ~(tap by hist)
+      |=  [k=@t m=(map @da @ud)]
+      :-  k
+      :-  %a
+      %+  turn  (sort ~(tap by m) |=([a=[@da @ud] b=[@da @ud]] (lth -.a -.b)))
+      |=([at=@da c=@ud] a+~[(sect at) (numb c)])
+      :-  %index
+      :-  %a
+      %+  turn  (flop index)
+      |=  s=snap
+      a+~[(sect at.s) (numb all.s) (numb store.s) (numb crowd.s) (numb sight.s) (numb n.s)]
+  ==
+--

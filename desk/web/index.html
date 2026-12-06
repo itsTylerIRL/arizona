@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>arizona</title>
+<link rel="icon" href="/apps/arizona/can">
+<link rel="stylesheet" href="/apps/arizona/style">
+</head>
+<body>
+<div class="can">
+  <div class="lid"><div class="tab"></div></div>
+  <div class="body">
+    <svg class="bloom" aria-hidden="true"></svg>
+    <div class="label">
+      <header>
+        <div class="brand">
+          <div class="word">AriZona</div>
+          <div class="sub">PRICE&nbsp;INDEX · BIG&nbsp;CAN&nbsp;EQUIVALENT</div>
+        </div>
+        <div class="stamp" title="the price printed on the can">99¢</div>
+      </header>
+      <section class="hero">
+        <div><div class="big" id="big">—</div><div class="delta" id="delta"></div></div>
+        <div class="tiles" id="tiles"></div>
+      </section>
+      <section class="chart">
+        <div class="legend" id="legend"></div>
+        <div class="plot" id="plot"></div>
+      </section>
+      <section class="bar">
+        <div class="chips" id="chips"></div>
+        <div class="status"><span id="status"></span><button id="refresh">↻</button></div>
+      </section>
+      <div class="scroll"><table class="refs">
+        <thead><tr>
+          <th data-k="src"></th><th data-k="name">product</th><th data-k="where">where</th>
+          <th data-k="size" class="r">size</th><th data-k="cents" class="r">price</th>
+          <th data-k="bce" class="r">22oz</th><th data-k="seen" class="r">seen</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <form id="sight" class="sight" autocomplete="off">
+        <input name="name" placeholder="flavor" required maxlength="200">
+        <input name="where" placeholder="where" maxlength="200">
+        <input name="price" placeholder="$" required inputmode="decimal" class="n">
+        <input name="oz" placeholder="oz" value="22" required inputmode="decimal" class="n">
+        <input name="count" placeholder="×" value="1" inputmode="numeric" class="n">
+        <input name="date" type="date" class="d">
+        <button>+</button>
+      </form>
+    </div>
+  </div>
+  <div class="rim"></div>
+</div>
+<div class="tip" id="tip"></div>
+<script src="/apps/arizona/app"></script>
+</body>
+</html>
