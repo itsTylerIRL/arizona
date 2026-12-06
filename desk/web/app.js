@@ -3,8 +3,9 @@
 // relative: the page is served at /apps/arizona/ and at /arizona/
 const API = 'api';
 const $ = (id) => document.getElementById(id);
-const SRC = { store: 'store', crowd: 'shelf', kroger: 'kroger', sight: 'mine' };
-const COL = { store: '#00866f', crowd: '#ef6a9c', kroger: '#2d5fd0', sight: '#9a6f00' };
+// legend order is the validated palette order: teal, orange, blue, pink, gold
+const SRC = { store: 'store', serp: 'web', kroger: 'kroger', crowd: 'shelf', sight: 'mine' };
+const COL = { store: '#00866f', serp: '#e8590c', kroger: '#2d5fd0', crowd: '#ef6a9c', sight: '#9a6f00' };
 const MSRP = 990; // tenths of a cent: the 99¢ on the can
 
 let S = null;
@@ -29,6 +30,7 @@ const mk = (k) => `<svg class="mk" viewBox="0 0 10 10">${
   k === 'store' ? `<rect x="1" y="1" width="8" height="8" rx="1.5" fill="${COL[k]}"/>`
   : k === 'crowd' ? `<circle cx="5" cy="5" r="4.3" fill="${COL[k]}"/>`
   : k === 'kroger' ? `<path d="M5 .8L9.4 9H.6Z" fill="${COL[k]}"/>`
+  : k === 'serp' ? `<path d="M3.6 .6h2.8v3h3v2.8h-3v3H3.6v-3h-3V3.6h3Z" fill="${COL[k]}"/>`
   : `<rect x="2" y="2" width="6" height="6" transform="rotate(45 5 5)" fill="${COL[k]}"/>`}</svg>`;
 
 // 99¢ carried forward by cpi-u, as [unix, tenths of a cent]
@@ -74,7 +76,7 @@ function render() {
   $('fs').innerHTML = `${cs.length} prices counted · ${Object.keys(SRC).map((k) => `${SRC[k]} ${by(k)}`).join(' · ')}`;
   $('status').innerHTML = (S.error && S.owner ? `<span class="err">${esc(S.error)}</span> · ` : '') +
     (S.busy ? `fetching ${S.busy}…` : S.last ? `fetched ${ago(S.last)}` : 'not fetched yet') +
-    ' · CPI-U: BLS · shelf: Open Prices';
+    ' · CPI-U: BLS · shelf: Open Prices · web: SerpApi';
 
   // visitors see the can; logging and fetching are the owner's
   document.body.classList.toggle('guest', !S.owner);
@@ -99,7 +101,7 @@ function chart(idx, cl) {
     if (!r || !r.oz || !on.has(r.src)) continue;
     for (const [t, c] of h) pts.push({ t, v: Math.floor(c * 2200 / (r.oz * r.count)), r, c });
   }
-  const col = { store: 2, crowd: 3, sight: 4, kroger: 6 };
+  const col = { store: 2, crowd: 3, sight: 4, kroger: 6, serp: 7 };
   const line = S.index.map((s) => ({
     t: s[0], v: on.size === Object.keys(SRC).length ? s[1] : median([...on].map((k) => s[col[k]]).filter(Boolean)),
   })).filter((p) => p.v);
@@ -133,6 +135,7 @@ function chart(idx, cl) {
   const mark = (p) => {
     const cx = x(p.t), cy = y(p.v), c = COL[p.r.src];
     const sh = p.r.src === 'store' ? `<rect x="${cx - 3.5}" y="${cy - 3.5}" width="7" height="7" rx="1.2"`
+      : p.r.src === 'serp' ? `<path d="M${cx - 1.4} ${cy - 4.2}h2.8v2.8h2.8v2.8h-2.8v2.8h-2.8v-2.8h-2.8v-2.8h2.8Z"`
       : p.r.src === 'kroger' ? `<path d="M${cx} ${cy - 4.2}L${cx + 4} ${cy + 3}H${cx - 4}Z"`
       : p.r.src === 'sight' ? `<rect x="${cx - 3}" y="${cy - 3}" width="6" height="6" transform="rotate(45 ${cx} ${cy})"`
       : `<circle cx="${cx}" cy="${cy}" r="3.6"`;

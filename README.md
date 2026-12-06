@@ -11,6 +11,7 @@ set against the 99¢ printed on the can since 1992 and that 99¢ carried forward
 | store | drinkarizona.com green tea listings: the drinks collection plus the single-can bundle listing (Shopify JSON, fetched one at a time; Shopify 429s parallel requests) | in stock |
 | shelf | [Open Prices](https://prices.openfoodfacts.org) photographed shelf tags: AriZona (GS1 0613008) green tea with ginseng & honey, 15–24 oz, USD; newest per barcode per shop | last 365 days |
 | kroger | [Kroger public Product API](https://developer.kroger.com): 3 stores per ZIP, regular or sale price of the green tea cans at each. Keys and ZIPs come from `kroger.txt` on the desk (below) | answered in the last 2 days |
+| web | [SerpApi](https://serpapi.com): Google Shopping, Walmart and Amazon searches, once a day (≈90 searches/month). Pack counts ("Pack of 24", "24 Pack") are parsed; anything outside 30¢–$6 per 22 oz is dropped. Key comes from `serp.txt` on the desk | last 2 days |
 | mine | prices you log from the Price Facts panel | last 365 days |
 | CPI | BLS CPI-U all items, CUUR0000SA0 (public v1 API); 1992 annual average 140.3 | baseline |
 
@@ -30,12 +31,15 @@ zips: 45202 98101
 
 On ~raddem-tidwyt, `./deploy/raddem.sh keys` asks for them, writes the file into the mounted desk (mode 600) and commits.
 
+SerpApi works the same way: `serp.txt` holds `key: <api key>`, set with `./deploy/raddem.sh serp`.
+
 ## deploy
 
 ```
 ./deploy/raddem.sh          # first install on ~raddem-tidwyt
 ./deploy/raddem.sh update   # push code (leaves kroger.txt alone)
 ./deploy/raddem.sh keys     # set the Kroger keys and ZIPs
+./deploy/raddem.sh serp     # set the SerpApi key
 ```
 
 ## dev

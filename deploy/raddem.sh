@@ -4,6 +4,7 @@
 #   ./deploy/raddem.sh update     push new code to the installed desk
 #   ./deploy/raddem.sh keys       write the kroger keys + zips to the desk on the droplet
 #                                 (asks for them; never in git, never served)
+#   ./deploy/raddem.sh serp       write the serpapi key to the desk on the droplet (same rules)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PIER=raddem-tidwyt
@@ -20,6 +21,14 @@ if [ "${1:-}" = keys ]; then
     | ssh urbit "umask 077; cat > ~/$PIER/arizona/kroger.txt"
   run commit
   echo "· keys committed; the next fetch (or ↻ on the page) uses them"
+  exit
+fi
+
+if [ "${1:-}" = serp ]; then
+  read -rsp 'serpapi key: ' KEY; echo
+  printf 'key: %s\n' "$KEY" | ssh urbit "umask 077; cat > ~/$PIER/arizona/serp.txt"
+  run commit
+  echo "· serpapi key committed; searches run once a day (the next fetch, or ↻)"
   exit
 fi
 

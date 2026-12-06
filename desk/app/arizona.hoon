@@ -18,6 +18,9 @@
 ::                  id: <client id>
 ::                  secret: <client secret>
 ::                  zips: 45202 90210
+::      serp      serpapi (google shopping, walmart, amazon), once a day,
+::                key in /serp/txt on this desk ("key: ..."), same rules
+::                as kroger's: written on the host, never served or in git
 ::      sighting  prices the owner logs by hand
 ::      cpi       bls cpi-u all items (CUUR0000SA0), monthly
 ::
@@ -34,7 +37,7 @@
 |%
 +$  ref
   $:  key=@t
-      src=@tas                         ::  %store %crowd %kroger %sight
+      src=@tas                         ::  %store %crowd %kroger %serp %sight
       name=@t
       where=@t
       url=@t
@@ -48,8 +51,10 @@
   ==
 +$  snap  [at=@da all=@ud store=@ud crowd=@ud sight=@ud n=@ud]
 +$  snap-1  [at=@da all=@ud store=@ud crowd=@ud kroger=@ud sight=@ud n=@ud]
++$  snap-2
+  [at=@da all=@ud store=@ud crowd=@ud kroger=@ud serp=@ud sight=@ud n=@ud]
 +$  store  [id=@t where=@t]
-+$  versioned-state  $%(state-0 state-1 state-2)
++$  versioned-state  $%(state-0 state-1 state-2 state-3)
 +$  state-0
   $:  %0
       refs=(map @t ref)
@@ -98,6 +103,28 @@
       token-exp=@da
       kq=(list @t)                     ::  kroger stores to search
   ==
+::  state-3: serpapi
+::
++$  state-3
+  $:  %3
+      refs=(map @t ref)
+      hist=(map @t (map @da @ud))
+      index=(list snap-2)
+      codes=(list @t)
+      busy=@ud
+      timer=(unit @da)
+      last=@da
+      next=@ud
+      error=@t
+      cpi=(map @da @ud)
+      kroger=(unit [id=@t secret=@t])
+      zips=(list @t)
+      stores=(list store)
+      token=@t
+      token-exp=@da
+      kq=(list @t)
+      serp-last=@da                    ::  last serpapi round (daily)
+  ==
 +$  card  card:agent:gall
 ::
 ++  every       ~h6
@@ -115,10 +142,15 @@
 ++  prefix      "0613008"
 ++  kr-base     'https://api.kroger.com/v1/'
 ++  kr-per-zip  3
+++  serp-base   'https://serpapi.com/search.json?'
+::  iris decodes once: %2520 goes out as %20
+++  serp-q      'arizona%2520green%2520tea%2520ginseng%2520honey%2520can'
+++  serp-every  ~d1
+++  serp-days   ~d2                    ::  how long a serpapi price counts
 --
 ::
 %-  agent:dbug
-=|  state-2
+=|  state-3
 =*  state  -
 ^-  agent:gall
 =<
@@ -145,9 +177,17 @@
         codes.o  busy.o  timer.o  last.o  next.o  error.o  cpi.o
         ~  ~  ~  ''  *@da  ~
     ==
+  =?  o  ?=(%2 -.o)
+    :*  %3  refs.o  hist.o
+        %+  turn  index.o
+        |=(s=snap-1 `snap-2`[at.s all.s store.s crowd.s kroger.s 0 sight.s n.s])
+        codes.o  busy.o  timer.o  last.o  next.o  error.o  cpi.o
+        kroger.o  zips.o  stores.o  token.o  token-exp.o  kq.o  *@da
+    ==
   =.  state
     ?-    -.o
-        %2  o
+        %3  o
+        %2  !!
         %1  !!
     ::  keep only the owner's sightings; everything else refetches
         %0
@@ -155,7 +195,7 @@
         (my (skim ~(tap by refs.o) |=([k=@t r=ref] =(%sight src.r))))
       =/  mh=(map @t (map @da @ud))
         (my (skim ~(tap by hist.o) |=([k=@t *] (~(has by mine) k))))
-      =|  n=state-2
+      =|  n=state-3
       n(refs mine, hist mh, timer timer.o, next next.o)
     ==
   ::  drop stored prices whose product no longer passes the filter
@@ -230,15 +270,16 @@
 ::  fetching
 ::
 ++  refresh
-  ^-  (quip card state-2)
+  ^-  (quip card state-3)
   ?:  (gth busy 0)  `state
   =.  error  ''
   =.  state  read-keys
   ::  shopify answers 429 to parallel requests: its fetches go one by one,
   ::  the collection first, then each listing in store-extra
   =^  kc  state  kr-start
+  =^  sc  state  serp-start
   :_  state(busy (add busy 3), codes ~)
-  %+  weld  kc
+  %+  weld  (weld kc sc)
   :~  (get /get/store store-url)
       (get /get/cpi cpi-url)
       %+  get  /get/products
@@ -260,7 +301,7 @@
 ::
 ++  take
   |=  [=wire res=(unit json)]
-  ^-  (quip card state-2)
+  ^-  (quip card state-3)
   =.  busy  ?:(=(0 busy) 0 (dec busy))
   =.  state
     ?+  wire  state
@@ -271,6 +312,7 @@
       [%prices @ ~]    (take-prices i.t.wire res)
       [%kr-loc @ ~]    (take-locations res)
       [%kr-prod @ ~]   (take-kroger i.t.wire res)
+      [%serp @ ~]      (take-serp i.t.wire res)
     ==
   ::  a fresh token sets the store search going
   =^  kc  state
@@ -291,7 +333,7 @@
 ::  +fill: keep up to max-busy barcode requests going
 ::
 ++  fill
-  ^-  (quip card state-2)
+  ^-  (quip card state-3)
   =|  cards=(list card)
   |-
   ?:  (gte busy max-busy)  [cards state]
@@ -543,7 +585,7 @@
 ::  +kr-start: a token if ours is stale, else straight to the stores
 ::
 ++  kr-start
-  ^-  (quip card state-2)
+  ^-  (quip card state-3)
   ?~  kroger  `state
   ?:  =(~ zips)  `state
   ?:  (gth token-exp (add now.bowl ~m2))  kr-go
@@ -565,7 +607,7 @@
 ::  +kr-go: find stores near the zips once, then search each store
 ::
 ++  kr-go
-  ^-  (quip card state-2)
+  ^-  (quip card state-3)
   ?^  stores
     =.  kq  (turn stores |=(s=store id.s))
     fill
@@ -578,7 +620,7 @@
 ::
 ++  take-token
   |=  res=(unit json)
-  ^-  (quip card state-2)
+  ^-  (quip card state-3)
   =/  t  (str (field (fall res ~) 'access_token'))
   ?~  t  `(fail 'kroger refused the app keys')
   =/  ex  (fall (num (field (fall res ~) 'expires_in')) 1.800)
@@ -671,6 +713,90 @@
       now.bowl
   ==
 ::
+::  serpapi
+::
+++  serp-key
+  ^-  (unit @t)
+  =/  pax  /(scot %p our.bowl)/[q.byk.bowl]/(scot %da now.bowl)/serp/txt
+  ?.  .^(? %cu pax)  ~
+  =/  ls  .^(wain %cx pax)
+  |-
+  ?~  ls  ~
+  =/  t  (trip i.ls)
+  =/  i  (find ":" t)
+  =/  v  (crip (trim-sp ?~(i t (slag +(u.i) t))))
+  ?:  =('' v)  $(ls t.ls)
+  `v
+::
+::  +serp-start: google shopping, walmart and amazon, at most once a day
+::  (three searches a day fits serpapi's free plan)
+::
+++  serp-start
+  ^-  (quip card state-3)
+  =/  k  serp-key
+  ?~  k  `state
+  ?:  (lth now.bowl (sub (add serp-last serp-every) ~h1))  `state
+  =/  url  |=(q=@t (rap 3 serp-base q '&api_key=' u.k ~))
+  :_  state(serp-last now.bowl, busy (add busy 3))
+  :~  (get `wire`[%get %serp 'google_shopping' ~] (url (rap 3 'engine=google_shopping&gl=us&hl=en&q=' serp-q ~)))
+      (get `wire`[%get %serp 'walmart' ~] (url (rap 3 'engine=walmart&query=' serp-q ~)))
+      (get `wire`[%get %serp 'amazon' ~] (url (rap 3 'engine=amazon&amazon_domain=amazon.com&k=' serp-q ~)))
+  ==
+::
+::  results: google_shopping.shopping_results[] {title source
+::  extracted_price product_link}, walmart.organic_results[] {title
+::  primary_offer.offer_price product_page_url}, amazon.organic_results[]
+::  {title extracted_price link}
+::
+++  take-serp
+  |=  [engine=@t res=(unit json)]
+  ^+  state
+  =/  j  (fall res ~)
+  =/  ls  (field j ?:(=('google_shopping' engine) 'shopping_results' 'organic_results'))
+  ?.  ?=([%a *] ls)  (fail (cat 3 'serpapi failed: ' engine))
+  =/  new=(list ref)  (murn p.ls (cury serp-ref engine))
+  |-
+  ?~  new  state
+  =*  r  i.new
+  =/  old  (~(get by refs) key.r)
+  =?  hist  |(?=(~ old) !=(cents.u.old cents.r))
+    (add-hist key.r now.bowl cents.r)
+  $(new t.new, refs (~(put by refs) key.r r))
+::
+++  serp-ref
+  |=  [engine=@t d=json]
+  ^-  (unit ref)
+  =/  title  (fall (str (field d 'title')) '')
+  =/  lo  (cass (trip title))
+  ?.  ?&  ?=(^ (find "arizona" lo))  ?=(^ (find "green tea" lo))
+          ?=(^ (find "ginseng" lo))  !(off-flavor lo)
+      ==
+    ~
+  =/  pr=json
+    ?:  =('walmart' engine)  (field (field d 'primary_offer') 'offer_price')
+    (field d 'extracted_price')
+  =/  c  (biff (nstr pr) cents)
+  ?~  c  ~
+  =/  [oz=@ud count=@ud]  (size title)
+  ?.  &((gte oz 150) (lte oz 240))  ~
+  =/  src-name
+    ?:  =('walmart' engine)  'Walmart'
+    ?:  =('amazon' engine)  'Amazon'
+    (fall (str (field d 'source')) 'Google Shopping')
+  =/  url
+    %-  fall  :_  ''
+    ?:  =('walmart' engine)  (str (field d 'product_page_url'))
+    ?:  =('amazon' engine)  (str (field d 'link_clean'))
+    (str (field d 'product_link'))
+  =/  r=ref
+    :*  (rap 3 'sp:' engine ':' (scot %uv (mug [title src-name])) ~)
+        %serp  title  src-name  url  u.c  'USD'  oz  count  |  &  now.bowl
+    ==
+  ::  a pack count the title didn't give away reads as a $20 can: drop
+  ::  anything outside 30¢..$6 per 22 oz
+  ?.  &((gte (bce r) 300) (lte (bce r) 6.000))  ~
+  `r
+::
 ::  +off-flavor: not the flagship can (lowercase product name)
 ::
 ++  off-flavor
@@ -679,7 +805,8 @@
   %+  lien
     ^-  (list tape)
     :~  "diet"  "zero"  "lite"  "sugar free"  "decaf"  "mix"  "stix"
-        "snack"  "mandarin"  "plum"  "hard"  "spiked"
+        "snack"  "mandarin"  "plum"  "hard"  "spiked"  "powder"  "gallon"
+        "pod"  "k-cup"  "ornament"  "sleeve"  "socks"  "plush"  "shirt"
     ==
   |=(b=tape ?=(^ (find b n)))
 ::
@@ -706,6 +833,7 @@
       ?:  =(%store src.r)  live.r
       ::  a kroger store that stopped answering drops out after two days
       ?:  =(%kroger src.r)  (gte seen.r (sub now.bowl ~d2))
+      ?:  =(%serp src.r)  (gte seen.r (sub now.bowl serp-days))
       (gte seen.r (sub now.bowl crowd-days))
   ==
 ::
@@ -722,11 +850,11 @@
   ^+  state
   =/  rs  (skim ~(val by refs) counted)
   =/  of  |=(s=@tas (median (turn (skim rs |=(r=ref =(s src.r))) bce)))
-  =/  s=snap-1
+  =/  s=snap-2
     :*  now.bowl  (median (turn rs bce))  (of %store)  (of %crowd)
-        (of %kroger)  (of %sight)  (lent rs)
+        (of %kroger)  (of %serp)  (of %sight)  (lent rs)
     ==
-  state(index `(list snap-1)`(scag max-snaps `(list snap-1)`[s index]))
+  state(index `(list snap-2)`(scag max-snaps `(list snap-2)`[s index]))
 ::
 ::  sightings
 ::
@@ -754,7 +882,7 @@
 ::
 ++  handle
   |=  [eyre-id=@ta req=inbound-request:eyre]
-  ^-  (quip card state-2)
+  ^-  (quip card state-3)
   =/  give  (cury give-simple-payload:app:server eyre-id)
   =/  rl  (parse-request-line:server url.request.req)
   =/  base=(unit @t)
@@ -857,10 +985,11 @@
   =/  ts=(list tape)  (tokens (cass (trip title)))
   =/  oz  0
   =/  count  1
+  =|  prev=(list tape)                 ::  tokens so far, newest first
   |-  ^-  [@ud @ud]
   ?~  ts  [oz count]
   =/  r  (decimal i.ts 1)
-  ?~  r  $(ts t.ts)
+  ?~  r  $(ts t.ts, prev [i.ts prev])
   =/  [n=@ud rest=tape]  u.r
   =/  nxt=tape  ?~(t.ts ~ i.t.ts)
   =?  oz  ?&  =(0 oz)
@@ -871,10 +1000,15 @@
     n
   =?  count  ?|  =("-pack" rest)  =("-count" rest)
                  =("ct" rest)  =("pk" rest)
-                 &(=(~ rest) |(=("ct" nxt) =("pk" nxt) =("pack" nxt) =("count" nxt)))
+                 ?&  =(~ rest)
+                     ?|  =("ct" nxt)  =("pk" nxt)  =("pack" nxt)  =("count" nxt)
+                         =("cans" nxt)  =("x" nxt)
+                 ==  ==
+                 ::  "pack of 24"
+                 &(=(~ rest) ?=([* * *] prev) =("of" i.prev) =("pack" i.t.prev))
              ==
     (div n 10)
-  $(ts t.ts)
+  $(ts t.ts, prev [i.ts prev])
 ::
 ++  tokens
   |=  t=tape
@@ -938,6 +1072,8 @@
           stores+a+(turn stores |=(s=store (pairs ~[id+s+id.s where+s+where.s])))
           token+b+(gth token-exp now.bowl)
       ==
+      :-  %serp
+      (pairs ~[on+b+?=(^ serp-key) last+?:(=(*@da serp-last) ~ (sect serp-last))])
       cpi1992+(numb cpi-1992)
       :-  %cpi
       :-  %a
@@ -975,10 +1111,10 @@
       :-  %index
       :-  %a
       %+  turn  (flop index)
-      |=  s=snap-1
+      |=  s=snap-2
       :-  %a
       :~  (sect at.s)  (numb all.s)  (numb store.s)  (numb crowd.s)
-          (numb sight.s)  (numb n.s)  (numb kroger.s)
+          (numb sight.s)  (numb n.s)  (numb kroger.s)  (numb serp.s)
       ==
   ==
 --
