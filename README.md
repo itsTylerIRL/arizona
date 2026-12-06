@@ -10,6 +10,7 @@ set against the 99¢ printed on the can since 1992 and that 99¢ carried forward
 |---|---|---|
 | store | drinkarizona.com green tea listings: the drinks collection plus the single-can bundle listing (Shopify JSON, fetched one at a time; Shopify 429s parallel requests) | in stock |
 | shelf | [Open Prices](https://prices.openfoodfacts.org) photographed shelf tags: AriZona (GS1 0613008) green tea with ginseng & honey, 15–24 oz, USD; newest per barcode per shop | last 365 days |
+| kroger | [Kroger public Product API](https://developer.kroger.com): your app's client ID/secret and ZIP codes (⚙ in the Price Facts panel); 3 stores per ZIP, regular or sale price of the green tea cans at each | answered in the last 2 days |
 | mine | prices you log from the Price Facts panel | last 365 days |
 | CPI | BLS CPI-U all items, CUUR0000SA0 (public v1 API); 1992 annual average 140.3 | baseline |
 
@@ -24,4 +25,4 @@ Fetches every 6 hours (↻ fetches now).
 |install our %arizona
 ```
 
-Owner-only JSON API under `/apps/arizona/api`: `GET /state`, `POST /refresh`, `POST /sighting {where price oz count date?}`, `POST /sighting/del {key}`.
+Owner-only JSON API under `/apps/arizona/api`: `GET /state`, `POST /refresh`, `POST /sighting {where price oz count date?}`, `POST /sighting/del {key}`, `POST /kroger {id secret zips}` (empty id turns it off, empty secret keeps the stored one).

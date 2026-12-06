@@ -10,6 +10,8 @@
 ::      store     drinkarizona.com green tea listings (shopify json)
 ::      crowd     open prices (prices.openfoodfacts.org): photographed
 ::                shelf tags, one ref per barcode per shop, newest wins
+::      kroger    kroger public product api (client credentials, the
+::                owner's app keys): shelf price at stores near each zip
 ::      sighting  prices the owner logs by hand
 ::      cpi       bls cpi-u all items (CUUR0000SA0), monthly
 ::
@@ -19,12 +21,14 @@
 ::      POST  /refresh           fetch every source now
 ::      POST  /sighting          {name where price oz count date?}
 ::      POST  /sighting/del      {key}
+::      POST  /kroger            {id secret zips}: empty id turns it off,
+::                               empty secret keeps the stored one
 ::
 /+  default-agent, dbug, server
 |%
 +$  ref
   $:  key=@t
-      src=@tas                         ::  %store %crowd %sight
+      src=@tas                         ::  %store %crowd %kroger %sight
       name=@t
       where=@t
       url=@t
@@ -37,7 +41,9 @@
       seen=@da
   ==
 +$  snap  [at=@da all=@ud store=@ud crowd=@ud sight=@ud n=@ud]
-+$  versioned-state  $%(state-0 state-1)
++$  snap-1  [at=@da all=@ud store=@ud crowd=@ud kroger=@ud sight=@ud n=@ud]
++$  store  [id=@t where=@t]
++$  versioned-state  $%(state-0 state-1 state-2)
 +$  state-0
   $:  %0
       refs=(map @t ref)
@@ -65,6 +71,27 @@
       error=@t
       cpi=(map @da @ud)                ::  month -> cpi-u * 1000
   ==
+::  state-2: kroger
+::
++$  state-2
+  $:  %2
+      refs=(map @t ref)
+      hist=(map @t (map @da @ud))
+      index=(list snap-1)
+      codes=(list @t)
+      busy=@ud
+      timer=(unit @da)
+      last=@da
+      next=@ud
+      error=@t
+      cpi=(map @da @ud)
+      kroger=(unit [id=@t secret=@t])  ::  the owner's kroger app keys
+      zips=(list @t)
+      stores=(list store)              ::  found near the zips, kept
+      token=@t
+      token-exp=@da
+      kq=(list @t)                     ::  kroger stores to search
+  ==
 +$  card  card:agent:gall
 ::
 ++  every       ~h6
@@ -80,10 +107,12 @@
 ::  ferolito vultaggio's gs1 prefix; the brand search also turns up hot
 ::  sauce called arizona and the eu licensee's bottles
 ++  prefix      "0613008"
+++  kr-base     'https://api.kroger.com/v1/'
+++  kr-per-zip  3
 --
 ::
 %-  agent:dbug
-=|  state-1
+=|  state-2
 =*  state  -
 ^-  agent:gall
 =<
@@ -103,16 +132,23 @@
   |=  old=vase
   ^-  (quip card _this)
   =/  o  !<(versioned-state old)
+  =?  o  ?=(%1 -.o)
+    :*  %2  refs.o  hist.o
+        (turn index.o |=(s=snap `snap-1`[at.s all.s store.s crowd.s 0 sight.s n.s]))
+        codes.o  busy.o  timer.o  last.o  next.o  error.o  cpi.o
+        ~  ~  ~  ''  *@da  ~
+    ==
   =.  state
     ?-    -.o
-        %1  o
+        %2  o
+        %1  !!
     ::  keep only the owner's sightings; everything else refetches
         %0
       =/  mine=(map @t ref)
         (my (skim ~(tap by refs.o) |=([k=@t r=ref] =(%sight src.r))))
       =/  mh=(map @t (map @da @ud))
         (my (skim ~(tap by hist.o) |=([k=@t *] (~(has by mine) k))))
-      =|  n=state-1
+      =|  n=state-2
       n(refs mine, hist mh, timer timer.o, next next.o)
     ==
   ?^  timer  `this
@@ -179,12 +215,14 @@
 ::  fetching
 ::
 ++  refresh
-  ^-  (quip card state-1)
+  ^-  (quip card state-2)
   ?:  (gth busy 0)  `state
   =.  error  ''
   ::  shopify answers 429 to parallel requests: its fetches go one by one,
   ::  the collection first, then each listing in store-extra
-  :_  state(busy 3, codes ~)
+  =^  kc  state  kr-start
+  :_  state(busy (add busy 3), codes ~)
+  %+  weld  kc
   :~  (get /get/store store-url)
       (get /get/cpi cpi-url)
       %+  get  /get/products
@@ -195,14 +233,18 @@
 ++  get
   |=  [=wire url=@t]
   ^-  card
+  (get-with wire url ~)
+++  get-with
+  |=  [=wire url=@t hs=(list [@t @t])]
+  ^-  card
   :*  %pass  wire  %arvo  %i  %request
-      [%'GET' url ~[['user-agent' 'arizona (urbit)'] ['accept' 'application/json']] ~]
+      [%'GET' url (weld ~[['user-agent' 'arizona (urbit)'] ['accept' 'application/json']] hs) ~]
       *outbound-config:iris
   ==
 ::
 ++  take
   |=  [=wire res=(unit json)]
-  ^-  (quip card state-1)
+  ^-  (quip card state-2)
   =.  busy  ?:(=(0 busy) 0 (dec busy))
   =.  state
     ?+  wire  state
@@ -211,7 +253,13 @@
       [%handle @ ~]    (take-handle res)
       [%products ~]    (take-products res)
       [%prices @ ~]    (take-prices i.t.wire res)
+      [%kr-loc @ ~]    (take-locations res)
+      [%kr-prod @ ~]   (take-kroger i.t.wire res)
     ==
+  ::  a fresh token sets the store search going
+  =^  kc  state
+    ?.  ?=([%kr-token ~] wire)  `state
+    (take-token res)
   =/  chain=(list card)
     ?+  wire  ~
       [%store ~]     (next-listing 0)
@@ -219,19 +267,21 @@
     ==
   =.  busy  (add busy (lent chain))
   =^  cards  state  fill
-  =.  cards  (weld chain cards)
-  ?.  &(=(0 busy) ?=(~ codes))  [cards state]
+  =.  cards  :(weld kc chain cards)
+  ?.  &(=(0 busy) ?=(~ codes) ?=(~ kq))  [cards state]
   =.  last  now.bowl
   [cards snapshot]
 ::
 ::  +fill: keep up to max-busy barcode requests going
 ::
 ++  fill
-  ^-  (quip card state-1)
+  ^-  (quip card state-2)
   =|  cards=(list card)
   |-
-  ?~  codes  [cards state]
   ?:  (gte busy max-busy)  [cards state]
+  ?:  ?=(^ kq)
+    $(kq t.kq, busy +(busy), cards [(kr-search i.kq) cards])
+  ?~  codes  [cards state]
   =/  url
     (rap 3 op-base 'prices?product_code=' i.codes '&size=100&order_by=-date' ~)
   $(codes t.codes, busy +(busy), cards [(get /get/prices/[i.codes] url) cards])
@@ -425,6 +475,139 @@
   ?.  &((gte u.m 1) (lte u.m 12))  $(p.ds t.p.ds)
   $(p.ds t.p.ds, cpi (~(put by cpi) (year [[& u.y] u.m [1 0 0 0 ~]]) u.v))
 ::
+::  kroger
+::
+::  +kr-start: a token if ours is stale, else straight to the stores
+::
+++  kr-start
+  ^-  (quip card state-2)
+  ?~  kroger  `state
+  ?:  =(~ zips)  `state
+  ?:  (gth token-exp (add now.bowl ~m2))  kr-go
+  =/  auth  (en:base64:mimes:html (as-octs:mimes:html (rap 3 id.u.kroger ':' secret.u.kroger ~)))
+  =/  body  'grant_type=client_credentials&scope=product.compact'
+  :_  state(busy +(busy))
+  :_  ~
+  :*  %pass  /get/kr-token  %arvo  %i  %request
+      :^  %'POST'  (cat 3 kr-base 'connect/oauth2/token')
+        :~  ['authorization' (cat 3 'Basic ' auth)]
+            ['content-type' 'application/x-www-form-urlencoded']
+            ['accept' 'application/json']
+            ['user-agent' 'arizona (urbit)']
+        ==
+      `(as-octs:mimes:html body)
+      *outbound-config:iris
+  ==
+::
+::  +kr-go: find stores near the zips once, then search each store
+::
+++  kr-go
+  ^-  (quip card state-2)
+  ?^  stores
+    =.  kq  (turn stores |=(s=store id.s))
+    fill
+  :_  state(busy (add busy (lent zips)))
+  %+  turn  zips
+  |=  z=@t
+  %^  get-with  /get/kr-loc/[z]
+    (rap 3 kr-base 'locations?filter.zipCode.near=' z '&filter.limit=' (scot %ud kr-per-zip) ~)
+  ~[['authorization' (cat 3 'Bearer ' token)]]
+::
+++  take-token
+  |=  res=(unit json)
+  ^-  (quip card state-2)
+  =/  t  (str (field (fall res ~) 'access_token'))
+  ?~  t  `(fail 'kroger refused the app keys')
+  =/  ex  (fall (num (field (fall res ~) 'expires_in')) 1.800)
+  =.  token  u.t
+  =.  token-exp  (add now.bowl (mul ex ~s1))
+  kr-go
+::
+::  locations: data[] = {locationId, name, address: {city, state}}
+::
+++  take-locations
+  |=  res=(unit json)
+  ^+  state
+  =/  ds  (field (fall res ~) 'data')
+  ?.  ?=([%a *] ds)  (fail 'kroger store search failed')
+  =/  new=(list store)
+    %+  murn  p.ds
+    |=  d=json
+    ^-  (unit store)
+    =/  id  (str (field d 'locationId'))
+    ?~  id  ~
+    =/  a  (field d 'address')
+    =/  city  (fall (str (field a 'city')) '')
+    =/  st  (fall (str (field a 'state')) '')
+    `[u.id (rap 3 (fall (str (field d 'name')) 'Kroger') ', ' city ' ' st ~)]
+  =.  new  (skip new |=(n=store (lien stores |=(o=store =(id.o id.n)))))
+  state(stores (weld stores new), kq (weld kq (turn new |=(n=store id.n))))
+::
+++  kr-search
+  |=  loc=@t
+  ^-  card
+  %^  get-with  /get/kr-prod/[loc]
+    ::  iris decodes the url once and sends spaces raw (a 400), so a space
+    ::  in a query is written %2520; it goes out on the wire as %20
+    (rap 3 kr-base 'products?filter.term=arizona%2520ginseng&filter.limit=50&filter.locationId=' loc ~)
+  ~[['authorization' (cat 3 'Bearer ' token)]]
+::
+::  products: data[] = {productId, upc, brand, description,
+::  items: [{price: {regular, promo}, size}]}; promo is 0 when none
+::
+++  take-kroger
+  |=  [loc=@t res=(unit json)]
+  ^+  state
+  =/  ds  (field (fall res ~) 'data')
+  ?.  ?=([%a *] ds)  (fail 'kroger product search failed')
+  =/  where
+    =/  s  (skim stores |=(s=store =(id.s loc)))
+    ?~(s loc where.i.s)
+  =/  new=(list ref)  (murn p.ds (cury kroger-ref [loc where]))
+  |-
+  ?~  new  state
+  =*  r  i.new
+  =/  old  (~(get by refs) key.r)
+  =?  hist  |(?=(~ old) !=(cents.u.old cents.r))
+    (add-hist key.r now.bowl cents.r)
+  $(new t.new, refs (~(put by refs) key.r r))
+::
+++  kroger-ref
+  |=  [[loc=@t where=@t] d=json]
+  ^-  (unit ref)
+  =/  desc  (fall (str (field d 'description')) '')
+  =/  lo  (cass (trip desc))
+  ?.  ?=(^ (find "arizona" (cass (trip (fall (str (field d 'brand')) '')))))  ~
+  ?.  &(?=(^ (find "green tea" lo)) ?=(^ (find "ginseng" lo)))  ~
+  ?:  (lien `(list tape)`~["diet" "zero" "lite" "sugar free" "decaf" "mix" "stix"] |=(b=tape ?=(^ (find b lo))))  ~
+  =/  is  (field d 'items')
+  ?.  ?=([%a ^] is)  ~
+  =/  pr  (field i.p.is 'price')
+  =/  reg  (biff (nstr (field pr 'regular')) cents)
+  =/  pro  (biff (nstr (field pr 'promo')) cents)
+  ?~  reg  ~
+  ?:  =(0 u.reg)  ~
+  =/  sale  &(?=(^ pro) (gth u.pro 0) (lth u.pro u.reg))
+  =/  c  ?:(sale (need pro) u.reg)
+  =/  [oz=@ud count=@ud]  (size (fall (str (field i.p.is 'size')) ''))
+  ::  cans: tall boy through big can
+  ?.  &((gte oz 150) (lte oz 240))  ~
+  =/  upc  (fall (str (field d 'upc')) (fall (str (field d 'productId')) '?'))
+  :-  ~
+  :*  (rap 3 'kr:' loc ':' upc ~)
+      %kroger
+      desc
+      where
+      ''
+      c
+      'USD'
+      oz
+      count
+      sale
+      &
+      now.bowl
+  ==
+::
 ++  add-hist
   |=  [k=@t at=@da c=@ud]
   ^+  hist
@@ -446,6 +629,8 @@
   ?&  =('USD' cur.r)
       (gth (bce r) 0)
       ?:  =(%store src.r)  live.r
+      ::  a kroger store that stopped answering drops out after two days
+      ?:  =(%kroger src.r)  (gte seen.r (sub now.bowl ~d2))
       (gte seen.r (sub now.bowl crowd-days))
   ==
 ::
@@ -462,9 +647,11 @@
   ^+  state
   =/  rs  (skim ~(val by refs) counted)
   =/  of  |=(s=@tas (median (turn (skim rs |=(r=ref =(s src.r))) bce)))
-  =/  s=snap
-    [now.bowl (median (turn rs bce)) (of %store) (of %crowd) (of %sight) (lent rs)]
-  state(index `(list snap)`(scag max-snaps `(list snap)`[s index]))
+  =/  s=snap-1
+    :*  now.bowl  (median (turn rs bce))  (of %store)  (of %crowd)
+        (of %kroger)  (of %sight)  (lent rs)
+    ==
+  state(index `(list snap-1)`(scag max-snaps `(list snap-1)`[s index]))
 ::
 ::  sightings
 ::
@@ -492,7 +679,7 @@
 ::
 ++  handle
   |=  [eyre-id=@ta req=inbound-request:eyre]
-  ^-  (quip card state-1)
+  ^-  (quip card state-2)
   =/  give  (cury give-simple-payload:app:server eyre-id)
   =/  rl  (parse-request-line:server url.request.req)
   ?.  authenticated.req
@@ -524,6 +711,35 @@
     ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
     =.  state  (add-sighting body)
     [(give (json-response:gen:server state-json)) state]
+  ::
+      [%api %kroger ~]
+    ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
+    =/  id  (fall (str (field body 'id')) '')
+    =/  sec  (fall (str (field body 'secret')) '')
+    =/  zs=(list @t)
+      %+  murn  (tokens (trip (fall (str (field body 'zips')) '')))
+      |=  t=tape
+      ?.  &(=(5 (lent t)) (levy t |=(c=@tD &((gte c '0') (lte c '9')))))  ~
+      `(crip t)
+    =/  keys=(unit [@t @t])
+      ?:  =('' id)  ~
+      ?.  =('' sec)  `[id sec]
+      ?~  kroger  ~
+      `[id secret.u.kroger]
+    ::  new keys or zips: forget the token and the stores, drop old prices
+    =.  state
+      %=  state
+        kroger  keys
+        zips    (scag 20 zs)
+        stores  ~
+        kq      ~
+        token   ''
+        token-exp  *@da
+        refs    (~(rep by refs) |=([[k=@t r=ref] m=(map @t ref)] ?:(=(%kroger src.r) m (~(put by m) k r))))
+      ==
+    =.  error  ''
+    =^  cards  state  kr-start
+    [(weld cards (give (json-response:gen:server state-json))) state]
   ::
       [%api %sighting %del ~]
     ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
@@ -598,7 +814,11 @@
                   &(=(~ rest) |(=("oz" (scag 2 nxt)) =("fl" (scag 2 nxt))))
           ==  ==
     n
-  =?  count  |(=("-pack" rest) =("-count" rest))  (div n 10)
+  =?  count  ?|  =("-pack" rest)  =("-count" rest)
+                 =("ct" rest)  =("pk" rest)
+                 &(=(~ rest) |(=("ct" nxt) =("pk" nxt) =("pack" nxt) =("count" nxt)))
+             ==
+    (div n 10)
   $(ts t.ts)
 ::
 ++  tokens
@@ -654,7 +874,15 @@
   :~  ship+s+(scot %p our.bowl)
       last+?:(=(*@da last) ~ (sect last))
       next+?~(timer ~ (sect u.timer))
-      busy+(numb (add busy (lent codes)))
+      busy+(numb :(add busy (lent codes) (lent kq)))
+      :-  %kroger
+      %-  pairs
+      :~  on+b+?=(^ kroger)
+          id+s+?~(kroger '' id.u.kroger)
+          zips+a+(turn zips |=(z=@t s+z))
+          stores+a+(turn stores |=(s=store (pairs ~[id+s+id.s where+s+where.s])))
+          token+b+(gth token-exp now.bowl)
+      ==
       cpi1992+(numb cpi-1992)
       :-  %cpi
       :-  %a
@@ -692,7 +920,10 @@
       :-  %index
       :-  %a
       %+  turn  (flop index)
-      |=  s=snap
-      a+~[(sect at.s) (numb all.s) (numb store.s) (numb crowd.s) (numb sight.s) (numb n.s)]
+      |=  s=snap-1
+      :-  %a
+      :~  (sect at.s)  (numb all.s)  (numb store.s)  (numb crowd.s)
+          (numb sight.s)  (numb n.s)  (numb kroger.s)
+      ==
   ==
 --

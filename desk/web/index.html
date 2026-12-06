@@ -71,7 +71,14 @@
           <input name="date" type="date" class="d">
           <button>+</button>
         </form>
-        <div class="foot"><span id="status"></span><button id="refresh" title="fetch now">↻</button></div>
+        <div class="foot"><span id="status"></span><span><button id="gear" title="kroger">⚙</button> <button id="refresh" title="fetch now">↻</button></span></div>
+        <form id="kr" class="cfg" autocomplete="off" hidden>
+          <input name="id" placeholder="kroger client id">
+          <input name="secret" type="password" placeholder="secret">
+          <input name="zips" placeholder="zips">
+          <button>save</button>
+          <span id="krs"></span>
+        </form>
       </section>
     </div>
   </div>

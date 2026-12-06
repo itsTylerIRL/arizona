@@ -2,12 +2,12 @@
 'use strict';
 const API = '/apps/arizona/api';
 const $ = (id) => document.getElementById(id);
-const SRC = { store: 'store', crowd: 'shelf', sight: 'mine' };
-const COL = { store: '#00866f', crowd: '#ef6a9c', sight: '#9a6f00' };
+const SRC = { store: 'store', crowd: 'shelf', kroger: 'kroger', sight: 'mine' };
+const COL = { store: '#00866f', crowd: '#ef6a9c', kroger: '#2d5fd0', sight: '#9a6f00' };
 const MSRP = 990; // tenths of a cent: the 99¢ on the can
 
 let S = null;
-const on = new Set(['store', 'crowd', 'sight']);
+const on = new Set(Object.keys(SRC));
 
 // values are tenths of a cent per 22 fl oz
 const fmt = (v) => !v ? '—' : v < 1000 ? Math.round(v / 10) + '¢' : '$' + (v / 1000).toFixed(2);
@@ -27,6 +27,7 @@ const median = (a) => {
 const mk = (k) => `<svg class="mk" viewBox="0 0 10 10">${
   k === 'store' ? `<rect x="1" y="1" width="8" height="8" rx="1.5" fill="${COL[k]}"/>`
   : k === 'crowd' ? `<circle cx="5" cy="5" r="4.3" fill="${COL[k]}"/>`
+  : k === 'kroger' ? `<path d="M5 .8L9.4 9H.6Z" fill="${COL[k]}"/>`
   : `<rect x="2" y="2" width="6" height="6" transform="rotate(45 5 5)" fill="${COL[k]}"/>`}</svg>`;
 
 // 99¢ carried forward by cpi-u, as [unix, tenths of a cent]
@@ -77,6 +78,16 @@ function render() {
   legend();
   chart(idx, cl);
   rows();
+  krCfg();
+}
+
+function krCfg() {
+  const k = S.kroger, f = $('kr');
+  if (!f.contains(document.activeElement)) {
+    f.id.value = k.id;
+    f.zips.value = k.zips.join(' ');
+  }
+  $('krs').textContent = !k.on ? 'off' : `${k.stores.length} stores · ${k.token ? 'token ok' : 'no token'}`;
 }
 
 function legend() {
@@ -95,9 +106,9 @@ function chart(idx, cl) {
     if (!r || !r.oz || !on.has(r.src)) continue;
     for (const [t, c] of h) pts.push({ t, v: Math.floor(c * 2200 / (r.oz * r.count)), r, c });
   }
-  const col = { store: 2, crowd: 3, sight: 4 };
+  const col = { store: 2, crowd: 3, sight: 4, kroger: 6 };
   const line = S.index.map((s) => ({
-    t: s[0], v: on.size === 3 ? s[1] : median([...on].map((k) => s[col[k]]).filter(Boolean)),
+    t: s[0], v: on.size === Object.keys(SRC).length ? s[1] : median([...on].map((k) => s[col[k]]).filter(Boolean)),
   })).filter((p) => p.v);
 
   const now = Date.now() / 1000;
@@ -129,6 +140,7 @@ function chart(idx, cl) {
   const mark = (p) => {
     const cx = x(p.t), cy = y(p.v), c = COL[p.r.src];
     const sh = p.r.src === 'store' ? `<rect x="${cx - 3.5}" y="${cy - 3.5}" width="7" height="7" rx="1.2"`
+      : p.r.src === 'kroger' ? `<path d="M${cx} ${cy - 4.2}L${cx + 4} ${cy + 3}H${cx - 4}Z"`
       : p.r.src === 'sight' ? `<rect x="${cx - 3}" y="${cy - 3}" width="6" height="6" transform="rotate(45 ${cx} ${cy})"`
       : `<circle cx="${cx}" cy="${cy}" r="3.6"`;
     return `${sh} fill="${c}" stroke="#d6f2e8" stroke-width="1.5"/>`;
@@ -249,8 +261,8 @@ function bloom() {
   // bottom band under the price facts panel
   branch(-6, 130 * s, -.1, 4, 7, s);
   branch(w + 6, 70 * s, Math.PI + .3, 3, 5, s * .8);
-  branch(w + 6, h - 58 * s, Math.PI - .12, 5, 7, s * .9);
-  branch(-6, h - 40 * s, -.12, 3, 5, s * .75);
+  branch(w + 6, h - 40 * s, Math.PI - .08, 5, 7, s * .85);
+  branch(-6, h - 28 * s, -.08, 3, 5, s * .7);
   svg.innerHTML = `<defs><radialGradient id="pet" cx=".5" cy="1" r="1"><stop offset="0" stop-color="#f27fa8"/><stop offset=".55" stop-color="#f8bcd2"/><stop offset="1" stop-color="#fde3ec"/></radialGradient></defs>${out}`;
 }
 
@@ -265,6 +277,18 @@ $('legend').onclick = (e) => {
 $('rows').onclick = async (e) => {
   const k = e.target.dataset.del;
   if (k) await post('/sighting/del', { key: k });
+};
+$('gear').onclick = () => { $('kr').hidden = !$('kr').hidden; };
+$('kr').onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  await post('/kroger', { id: f.id.value.trim(), secret: f.secret.value.trim(), zips: f.zips.value });
+  f.secret.value = '';
+  let n = 0;
+  const poll = setInterval(async () => {
+    await load();
+    if ((S && !S.busy) || ++n > 40) clearInterval(poll);
+  }, 1500);
 };
 $('refresh').onclick = async () => {
   await post('/refresh');
