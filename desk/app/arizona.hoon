@@ -158,6 +158,12 @@
       =|  n=state-2
       n(refs mine, hist mh, timer timer.o, next next.o)
     ==
+  ::  drop stored prices whose product no longer passes the filter
+  =.  refs
+    %-  ~(rep by refs)
+    |=  [[k=@t r=ref] m=(map @t ref)]
+    ?:  &(?=(?(%kroger %crowd) src.r) (off-flavor:hc (cass (trip name.r))))  m
+    (~(put by m) k r)
   ::  the clearweb path came after first installs; binding again is harmless
   =/  bind=card  [%pass /eyre/connect/public %arvo %e %connect [~ /arizona] dap.bowl]
   ?^  timer  [~[bind] this]
@@ -403,7 +409,7 @@
     ?.  =(prefix (scag 7 (trip u.c)))  ~
     =/  n  (cass (trip (fall (str (field p 'product_name')) '')))
     ?.  &(?=(^ (find "ginseng" n)) ?=(^ (find "honey" n)))  ~
-    ?:  (lien `(list tape)`~["diet" "zero" "decaf" "mix" "stix" "snack" "mandarin" "plum"] |=(b=tape ?=(^ (find b n))))  ~
+    ?:  (off-flavor n)  ~
     c
   state
 ::
@@ -636,7 +642,7 @@
   =/  lo  (cass (trip desc))
   ?.  ?=(^ (find "arizona" (cass (trip (fall (str (field d 'brand')) '')))))  ~
   ?.  &(?=(^ (find "green tea" lo)) ?=(^ (find "ginseng" lo)))  ~
-  ?:  (lien `(list tape)`~["diet" "zero" "lite" "sugar free" "decaf" "mix" "stix"] |=(b=tape ?=(^ (find b lo))))  ~
+  ?:  (off-flavor lo)  ~
   =/  is  (field d 'items')
   ?.  ?=([%a ^] is)  ~
   =/  pr  (field i.p.is 'price')
@@ -664,6 +670,18 @@
       &
       now.bowl
   ==
+::
+::  +off-flavor: not the flagship can (lowercase product name)
+::
+++  off-flavor
+  |=  n=tape
+  ^-  ?
+  %+  lien
+    ^-  (list tape)
+    :~  "diet"  "zero"  "lite"  "sugar free"  "decaf"  "mix"  "stix"
+        "snack"  "mandarin"  "plum"  "hard"  "spiked"
+    ==
+  |=(b=tape ?=(^ (find b n)))
 ::
 ++  add-hist
   |=  [k=@t at=@da c=@ud]

@@ -92,6 +92,14 @@ header { text-align: center; padding: 6px 0 2px; }
 .fs { font-size: 12px; border-bottom: 1px solid #000; padding: 2px 0 3px; }
 .rule8 { height: 7px; background: #000; margin: 2px 0; }
 .fcol { display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; border-bottom: 1px solid #000; padding: 1px 0; }
+/* about ten rows, then the list scrolls inside the panel */
+#rows {
+  max-height: 232px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #000 #fff;
+}
+#rows::-webkit-scrollbar { width: 6px; }
+#rows::-webkit-scrollbar-thumb { background: #000; }
+#rows::-webkit-scrollbar-track { background: #fff; }
 .fr { display: grid; grid-template-columns: 12px 1fr auto auto 42px; gap: 6px; align-items: baseline; font-size: 12px; padding: 2px 0; border-bottom: 1px solid #000; }
 .fr:last-child { border-bottom: 0; }
 .fr .mk { align-self: center; }
