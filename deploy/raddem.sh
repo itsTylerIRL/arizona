@@ -32,4 +32,4 @@ tar -C desk -cf - . | ssh urbit "tar -C ~/$PIER/arizona -xf -"
 run commit; sleep 10
 if [ "${1:-}" != update ]; then run install; sleep 20; fi
 echo "· live check:"
-curl -s -o /dev/null -w '  https://urbit.tylerirl.com/apps/arizona -> %{http_code}\n' https://urbit.tylerirl.com/apps/arizona
+curl -sL -o /dev/null -w '  https://urbit.tylerirl.com/arizona -> %{http_code}\n' https://urbit.tylerirl.com/arizona

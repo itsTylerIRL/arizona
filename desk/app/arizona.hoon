@@ -21,8 +21,9 @@
 ::      sighting  prices the owner logs by hand
 ::      cpi       bls cpi-u all items (CUUR0000SA0), monthly
 ::
-::    the page and GET /apps/arizona/api/state are public; the rest of
-::    the api is the owner's:
+::    served at /apps/arizona (landscape) and /arizona (the clearweb
+::    page). the page and GET .../api/state are public; the rest of the
+::    api is the owner's:
 ::
 ::      GET   /state             refs, per-ref price history, index history
 ::      POST  /refresh           fetch every source now
@@ -130,6 +131,7 @@
   =/  t  (add now.bowl ~s3)
   :_  this(timer `t)
   :~  [%pass /eyre/connect %arvo %e %connect [~ /apps/arizona] dap.bowl]
+      [%pass /eyre/connect/public %arvo %e %connect [~ /arizona] dap.bowl]
       [%pass /tick %arvo %b %wait t]
   ==
 ++  on-save  !>(state)
@@ -156,10 +158,12 @@
       =|  n=state-2
       n(refs mine, hist mh, timer timer.o, next next.o)
     ==
-  ?^  timer  `this
+  ::  the clearweb path came after first installs; binding again is harmless
+  =/  bind=card  [%pass /eyre/connect/public %arvo %e %connect [~ /arizona] dap.bowl]
+  ?^  timer  [~[bind] this]
   =/  t  (add now.bowl ~s3)
   :_  this(timer `t)
-  [%pass /tick %arvo %b %wait t]~
+  ~[bind [%pass /tick %arvo %b %wait t]]
 ++  on-poke
   |=  [=mark =vase]
   ^-  (quip card _this)
@@ -176,7 +180,7 @@
   |=  [=wire =sign-arvo]
   ^-  (quip card _this)
   ?+    wire  (on-arvo:def wire sign-arvo)
-      [%eyre %connect ~]  `this
+      [%eyre %connect *]  `this
   ::
       [%tick ~]
     ?.  ?=([%behn %wake *] sign-arvo)  `this
@@ -735,9 +739,18 @@
   ^-  (quip card state-2)
   =/  give  (cury give-simple-payload:app:server eyre-id)
   =/  rl  (parse-request-line:server url.request.req)
+  =/  base=(unit @t)
+    ?:  ?=([%apps %arizona *] site.rl)  `'/apps/arizona'
+    ?:  ?=([%arizona *] site.rl)  `'/arizona'
+    ~
+  ?~  base  [(give not-found:gen:server) state]
   =/  site=(list @t)
-    ?.(?=([%apps %arizona *] site.rl) ~ t.t.site.rl)
+    ?:  ?=([%apps %arizona *] site.rl)  t.t.site.rl
+    ?>(?=(^ site.rl) t.site.rl)
   =*  method  method.request.req
+  ::  the page uses relative links, so it needs its trailing slash
+  ?:  &(?=(~ site) ?=(%'GET' method))
+    [(give [[301 ['location' (cat 3 u.base '/')]~] ~]) state]
   ::  anyone may look; only the owner may change anything
   =/  owner  &(authenticated.req =(src.bowl our.bowl))
   ?:  &(!owner !?=(%'GET' method))  [(give [[403 ~] ~]) state]

@@ -1,6 +1,7 @@
 // arizona: what a can of green tea really costs, printed on the can
 'use strict';
-const API = '/apps/arizona/api';
+// relative: the page is served at /apps/arizona/ and at /arizona/
+const API = 'api';
 const $ = (id) => document.getElementById(id);
 const SRC = { store: 'store', crowd: 'shelf', kroger: 'kroger', sight: 'mine' };
 const COL = { store: '#00866f', crowd: '#ef6a9c', kroger: '#2d5fd0', sight: '#9a6f00' };

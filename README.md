@@ -16,7 +16,7 @@ set against the 99¢ printed on the can since 1992 and that 99¢ carried forward
 
 Fetches every 6 hours (↻ fetches now).
 
-The page and its data are public; logging prices and fetching are the owner's.
+Public at https://urbit.tylerirl.com/arizona (also /apps/arizona for Landscape). The page and its data are public; logging prices and fetching are the owner's.
 
 ## Kroger keys
 
