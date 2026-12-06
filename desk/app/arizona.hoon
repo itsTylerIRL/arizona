@@ -10,19 +10,24 @@
 ::      store     drinkarizona.com green tea listings (shopify json)
 ::      crowd     open prices (prices.openfoodfacts.org): photographed
 ::                shelf tags, one ref per barcode per shop, newest wins
-::      kroger    kroger public product api (client credentials, the
-::                owner's app keys): shelf price at stores near each zip
+::      kroger    kroger public product api (client credentials): shelf
+::                price at stores near each zip. the keys and zips live
+::                in /kroger/txt on this desk, written on the ship's
+::                host and never served or kept in git:
+::
+::                  id: <client id>
+::                  secret: <client secret>
+::                  zips: 45202 90210
 ::      sighting  prices the owner logs by hand
 ::      cpi       bls cpi-u all items (CUUR0000SA0), monthly
 ::
-::    owner-only json api under /apps/arizona/api:
+::    the page and GET /apps/arizona/api/state are public; the rest of
+::    the api is the owner's:
 ::
 ::      GET   /state             refs, per-ref price history, index history
 ::      POST  /refresh           fetch every source now
 ::      POST  /sighting          {name where price oz count date?}
 ::      POST  /sighting/del      {key}
-::      POST  /kroger            {id secret zips}: empty id turns it off,
-::                               empty secret keeps the stored one
 ::
 /+  default-agent, dbug, server
 |%
@@ -218,6 +223,7 @@
   ^-  (quip card state-2)
   ?:  (gth busy 0)  `state
   =.  error  ''
+  =.  state  read-keys
   ::  shopify answers 429 to parallel requests: its fetches go one by one,
   ::  the collection first, then each listing in store-extra
   =^  kc  state  kr-start
@@ -477,6 +483,53 @@
 ::
 ::  kroger
 ::
+::  +read-keys: take keys and zips from /kroger/txt; when they change,
+::  forget the token, the stores and the prices they found
+::
+++  read-keys
+  ^+  state
+  =/  pax  /(scot %p our.bowl)/[q.byk.bowl]/(scot %da now.bowl)/kroger/txt
+  =/  kv=(map @t @t)
+    ?.  .^(? %cu pax)  ~
+    %-  ~(gas by *(map @t @t))
+    %+  murn  .^(wain %cx pax)
+    |=  l=@t
+    =/  t  (trip l)
+    =/  i  (find ":" t)
+    ?~  i  ~
+    `[(crip (cass (trim-sp (scag u.i t)))) (crip (trim-sp (slag +(u.i) t)))]
+  =/  id  (~(gut by kv) 'id' '')
+  =/  sec  (~(gut by kv) 'secret' '')
+  =/  keys=(unit [id=@t secret=@t])  ?:(|(=('' id) =('' sec)) ~ `[id sec])
+  =/  zs=(list @t)
+    %+  scag  20
+    %+  murn  (tokens (trip (~(gut by kv) 'zips' '')))
+    |=  t=tape
+    ?.  &(=(5 (lent t)) (levy t |=(c=@tD &((gte c '0') (lte c '9')))))  ~
+    `(crip t)
+  ?:  &(=(keys kroger) =(zs zips))  state
+  %=  state
+    kroger     keys
+    zips       zs
+    stores     ~
+    kq         ~
+    token      ''
+    token-exp  *@da
+    refs       (~(rep by refs) |=([[k=@t r=ref] m=(map @t ref)] ?:(=(%kroger src.r) m (~(put by m) k r))))
+  ==
+::
+++  trim-sp
+  |=  t=tape
+  ^-  tape
+  =/  ws  |=(c=@tD |(=(' ' c) =(`@`9 c) =(`@`13 c)))
+  (flop (skip-lead (flop (skip-lead t ws)) ws))
+++  skip-lead
+  |=  [t=tape f=$-(@tD ?)]
+  ^-  tape
+  ?~  t  ~
+  ?.  (f i.t)  t
+  $(t t.t)
+::
 ::  +kr-start: a token if ours is stale, else straight to the stores
 ::
 ++  kr-start
@@ -682,12 +735,12 @@
   ^-  (quip card state-2)
   =/  give  (cury give-simple-payload:app:server eyre-id)
   =/  rl  (parse-request-line:server url.request.req)
-  ?.  authenticated.req
-    ?:  ?=([%apps %arizona %api *] site.rl)  [(give [[403 ~] ~]) state]
-    [(give (login-redirect:gen:server request.req)) state]
   =/  site=(list @t)
     ?.(?=([%apps %arizona *] site.rl) ~ t.t.site.rl)
   =*  method  method.request.req
+  ::  anyone may look; only the owner may change anything
+  =/  owner  &(authenticated.req =(src.bowl our.bowl))
+  ?:  &(!owner !?=(%'GET' method))  [(give [[403 ~] ~]) state]
   =/  body=json
     ?~  body.request.req  ~
     ?.  (lte p.u.body.request.req 4.096)  ~
@@ -700,7 +753,7 @@
       [%icon ~]   [(give (ok 'image/png' (file /web/icon/png))) state]
   ::
       [%api %state ~]
-    [(give (json-response:gen:server state-json)) state]
+    [(give (json-response:gen:server (state-json owner))) state]
   ::
       [%api %refresh ~]
     ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
@@ -710,36 +763,7 @@
       [%api %sighting ~]
     ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
     =.  state  (add-sighting body)
-    [(give (json-response:gen:server state-json)) state]
-  ::
-      [%api %kroger ~]
-    ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
-    =/  id  (fall (str (field body 'id')) '')
-    =/  sec  (fall (str (field body 'secret')) '')
-    =/  zs=(list @t)
-      %+  murn  (tokens (trip (fall (str (field body 'zips')) '')))
-      |=  t=tape
-      ?.  &(=(5 (lent t)) (levy t |=(c=@tD &((gte c '0') (lte c '9')))))  ~
-      `(crip t)
-    =/  keys=(unit [@t @t])
-      ?:  =('' id)  ~
-      ?.  =('' sec)  `[id sec]
-      ?~  kroger  ~
-      `[id secret.u.kroger]
-    ::  new keys or zips: forget the token and the stores, drop old prices
-    =.  state
-      %=  state
-        kroger  keys
-        zips    (scag 20 zs)
-        stores  ~
-        kq      ~
-        token   ''
-        token-exp  *@da
-        refs    (~(rep by refs) |=([[k=@t r=ref] m=(map @t ref)] ?:(=(%kroger src.r) m (~(put by m) k r))))
-      ==
-    =.  error  ''
-    =^  cards  state  kr-start
-    [(weld cards (give (json-response:gen:server state-json))) state]
+    [(give (json-response:gen:server (state-json &))) state]
   ::
       [%api %sighting %del ~]
     ?.  ?=(%'POST' method)  [(give [[405 ~] ~]) state]
@@ -748,7 +772,7 @@
     =.  refs  (~(del by refs) k)
     =.  hist  (~(del by hist) k)
     =.  state  snapshot
-    [(give (json-response:gen:server state-json)) state]
+    [(give (json-response:gen:server (state-json &))) state]
   ==
 ::
 ++  ok
@@ -868,18 +892,18 @@
   ==
 ::
 ++  state-json
+  |=  owner=?
   ^-  json
   =,  enjs:format
   %-  pairs
   :~  ship+s+(scot %p our.bowl)
+      owner+b+owner
       last+?:(=(*@da last) ~ (sect last))
       next+?~(timer ~ (sect u.timer))
       busy+(numb :(add busy (lent codes) (lent kq)))
       :-  %kroger
       %-  pairs
       :~  on+b+?=(^ kroger)
-          id+s+?~(kroger '' id.u.kroger)
-          zips+a+(turn zips |=(z=@t s+z))
           stores+a+(turn stores |=(s=store (pairs ~[id+s+id.s where+s+where.s])))
           token+b+(gth token-exp now.bowl)
       ==

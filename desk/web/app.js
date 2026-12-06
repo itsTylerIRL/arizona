@@ -71,23 +71,15 @@ function render() {
 
   const by = (k) => S.refs.filter((r) => r.in && r.src === k).length;
   $('fs').innerHTML = `${cs.length} prices counted · ${Object.keys(SRC).map((k) => `${SRC[k]} ${by(k)}`).join(' · ')}`;
-  $('status').innerHTML = (S.error ? `<span class="err">${esc(S.error)}</span> · ` : '') +
+  $('status').innerHTML = (S.error && S.owner ? `<span class="err">${esc(S.error)}</span> · ` : '') +
     (S.busy ? `fetching ${S.busy}…` : S.last ? `fetched ${ago(S.last)}` : 'not fetched yet') +
     ' · CPI-U: BLS · shelf: Open Prices';
 
+  // visitors see the can; logging and fetching are the owner's
+  document.body.classList.toggle('guest', !S.owner);
   legend();
   chart(idx, cl);
   rows();
-  krCfg();
-}
-
-function krCfg() {
-  const k = S.kroger, f = $('kr');
-  if (!f.contains(document.activeElement)) {
-    f.id.value = k.id;
-    f.zips.value = k.zips.join(' ');
-  }
-  $('krs').textContent = !k.on ? 'off' : `${k.stores.length} stores · ${k.token ? 'token ok' : 'no token'}`;
 }
 
 function legend() {
@@ -205,7 +197,7 @@ function rows() {
     const where = r.src === 'store' ? 'drinkarizona.com' : r.where || SRC[r.src];
     const w = r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(where)}</a>` : esc(where);
     const note = [day(r.seen), r.sale ? 'sale' : '', r.src === 'store' && !r.live ? 'out of stock' : ''].filter(Boolean).join(' · ');
-    const del = r.src === 'sight' ? `<button class="x" data-del="${esc(r.key)}" title="remove">×</button>` : '';
+    const del = r.src === 'sight' && S.owner ? `<button class="x" data-del="${esc(r.key)}" title="remove">×</button>` : '';
     return `<div class="fr${r.in ? '' : ' out'}">${mk(r.src)}` +
       `<span class="w"><b>${w}</b><small>${esc(note)}</small>${del}</span>` +
       `<span class="p">${money(r.cents)} / ${size(r)}</span>` +
@@ -277,18 +269,6 @@ $('legend').onclick = (e) => {
 $('rows').onclick = async (e) => {
   const k = e.target.dataset.del;
   if (k) await post('/sighting/del', { key: k });
-};
-$('gear').onclick = () => { $('kr').hidden = !$('kr').hidden; };
-$('kr').onsubmit = async (e) => {
-  e.preventDefault();
-  const f = e.target;
-  await post('/kroger', { id: f.id.value.trim(), secret: f.secret.value.trim(), zips: f.zips.value });
-  f.secret.value = '';
-  let n = 0;
-  const poll = setInterval(async () => {
-    await load();
-    if ((S && !S.busy) || ++n > 40) clearInterval(poll);
-  }, 1500);
 };
 $('refresh').onclick = async () => {
   await post('/refresh');

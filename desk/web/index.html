@@ -63,7 +63,7 @@
         <div class="fcol"><span>Per 22 fl oz can</span><span>% of 99¢</span></div>
         <div id="rows"></div>
         <div class="rule8"></div>
-        <form id="sight" class="sight" autocomplete="off">
+        <form id="sight" class="sight own" autocomplete="off">
           <input name="where" placeholder="where" maxlength="200" required>
           <input name="price" placeholder="$" required inputmode="decimal" class="n">
           <input name="oz" placeholder="oz" value="22" required inputmode="decimal" class="n">
@@ -71,14 +71,7 @@
           <input name="date" type="date" class="d">
           <button>+</button>
         </form>
-        <div class="foot"><span id="status"></span><span><button id="gear" title="kroger">⚙</button> <button id="refresh" title="fetch now">↻</button></span></div>
-        <form id="kr" class="cfg" autocomplete="off" hidden>
-          <input name="id" placeholder="kroger client id">
-          <input name="secret" type="password" placeholder="secret">
-          <input name="zips" placeholder="zips">
-          <button>save</button>
-          <span id="krs"></span>
-        </form>
+        <div class="foot"><span id="status"></span><span><button id="refresh" class="own" title="fetch now">↻</button></span></div>
       </section>
     </div>
   </div>

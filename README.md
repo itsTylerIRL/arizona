@@ -10,11 +10,33 @@ set against the 99¢ printed on the can since 1992 and that 99¢ carried forward
 |---|---|---|
 | store | drinkarizona.com green tea listings: the drinks collection plus the single-can bundle listing (Shopify JSON, fetched one at a time; Shopify 429s parallel requests) | in stock |
 | shelf | [Open Prices](https://prices.openfoodfacts.org) photographed shelf tags: AriZona (GS1 0613008) green tea with ginseng & honey, 15–24 oz, USD; newest per barcode per shop | last 365 days |
-| kroger | [Kroger public Product API](https://developer.kroger.com): your app's client ID/secret and ZIP codes (⚙ in the Price Facts panel); 3 stores per ZIP, regular or sale price of the green tea cans at each | answered in the last 2 days |
+| kroger | [Kroger public Product API](https://developer.kroger.com): 3 stores per ZIP, regular or sale price of the green tea cans at each. Keys and ZIPs come from `kroger.txt` on the desk (below) | answered in the last 2 days |
 | mine | prices you log from the Price Facts panel | last 365 days |
 | CPI | BLS CPI-U all items, CUUR0000SA0 (public v1 API); 1992 annual average 140.3 | baseline |
 
 Fetches every 6 hours (↻ fetches now).
+
+The page and its data are public; logging prices and fetching are the owner's.
+
+## Kroger keys
+
+The agent reads `/kroger/txt` from its own desk on each fetch. It is never served and is git-ignored:
+
+```
+id: <client id>
+secret: <client secret>
+zips: 45202 98101
+```
+
+On ~raddem-tidwyt, `./deploy/raddem.sh keys` asks for them, writes the file into the mounted desk (mode 600) and commits.
+
+## deploy
+
+```
+./deploy/raddem.sh          # first install on ~raddem-tidwyt
+./deploy/raddem.sh update   # push code (leaves kroger.txt alone)
+./deploy/raddem.sh keys     # set the Kroger keys and ZIPs
+```
 
 ## dev
 
@@ -25,4 +47,4 @@ Fetches every 6 hours (↻ fetches now).
 |install our %arizona
 ```
 
-Owner-only JSON API under `/apps/arizona/api`: `GET /state`, `POST /refresh`, `POST /sighting {where price oz count date?}`, `POST /sighting/del {key}`, `POST /kroger {id secret zips}` (empty id turns it off, empty secret keeps the stored one).
+JSON API under `/apps/arizona/api`: `GET /state` (public), `POST /refresh`, `POST /sighting {where price oz count date?}`, `POST /sighting/del {key}`. The POSTs are owner-only.
