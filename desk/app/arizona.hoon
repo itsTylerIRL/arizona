@@ -286,7 +286,8 @@
   ^+  state
   ?~  res  (fail 'store listing unreachable')
   =/  r  (store-ref (field u.res 'product'))
-  ?~  r  (fail 'store listing unreadable')
+  ::  no ref: not green tea, or listed at $0 (the big can isn't sold online)
+  ?~  r  state
   ::  this endpoint carries no stock flag; a nonzero price means for sale
   =.  live.u.r  &
   =/  old  (~(get by refs) key.u.r)
