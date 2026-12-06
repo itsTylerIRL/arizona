@@ -4,55 +4,84 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>arizona</title>
-<link rel="icon" href="/apps/arizona/can">
+<link rel="icon" href="/apps/arizona/icon">
 <link rel="stylesheet" href="/apps/arizona/style">
 </head>
 <body>
-<div class="can">
-  <div class="lid"><div class="tab"></div></div>
+<main class="can">
+  <svg class="top" viewBox="0 0 400 64" aria-hidden="true">
+    <defs>
+      <linearGradient id="gold" x1="0" x2="1">
+        <stop offset="0" stop-color="#7d5f1a"/><stop offset=".16" stop-color="#d9b85e"/>
+        <stop offset=".3" stop-color="#fff1bd"/><stop offset=".5" stop-color="#d4ad52"/>
+        <stop offset=".74" stop-color="#f1d98f"/><stop offset="1" stop-color="#6e5316"/>
+      </linearGradient>
+      <linearGradient id="well" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stop-color="#8f6f22"/><stop offset="1" stop-color="#d8b862"/>
+      </linearGradient>
+      <linearGradient id="shade" x1="0" x2="1">
+        <stop offset="0" stop-color="#000" stop-opacity=".3"/><stop offset=".09" stop-color="#000" stop-opacity="0"/>
+        <stop offset=".24" stop-color="#fff" stop-opacity=".38"/><stop offset=".34" stop-color="#fff" stop-opacity="0"/>
+        <stop offset=".86" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".32"/>
+      </linearGradient>
+    </defs>
+    <path d="M0 64V50A200 13 0 0 0 400 50V64Z" fill="#3fbfa9"/>
+    <path d="M0 50A200 13 0 0 0 400 50V47C396 36 387 26 372 24H28C13 26 4 36 0 47Z" fill="url(#gold)"/>
+    <path d="M0 64V47C4 36 13 26 28 24H372C387 26 396 36 400 47V64Z" fill="url(#shade)"/>
+    <path d="M0 47C4 36 13 26 28 24M372 24C387 26 396 36 400 47" fill="none" stroke="#6e5316" stroke-width=".8" opacity=".6"/>
+    <ellipse cx="200" cy="24" rx="172" ry="19" fill="url(#gold)" stroke="#6e5316" stroke-width=".8"/>
+    <ellipse cx="200" cy="25.5" rx="160" ry="15" fill="url(#well)"/>
+    <ellipse cx="200" cy="26.5" rx="154" ry="13" fill="url(#gold)" opacity=".55"/>
+    <g transform="translate(200 22)">
+      <path d="M-30 0a30 9 0 1 0 60 0a30 9 0 1 0-60 0Z" fill="#e8c96f" stroke="#8a6a1f" stroke-width="1.2"/>
+      <ellipse cx="-11" cy="0" rx="11" ry="4" fill="#7d5f1a"/>
+      <circle cx="10" cy="1" r="3.2" fill="#b9963f" stroke="#7d5f1a"/>
+    </g>
+  </svg>
   <div class="body">
     <svg class="bloom" aria-hidden="true"></svg>
     <div class="label">
       <header>
-        <div class="brand">
-          <div class="word">AriZona</div>
-          <div class="sub">PRICE&nbsp;INDEX · BIG&nbsp;CAN&nbsp;EQUIVALENT</div>
-        </div>
-        <div class="stamp" title="the price printed on the can">99¢</div>
+        <div class="word">AriZona</div>
+        <div class="flav">GREEN TEA</div>
+        <div class="with">with Ginseng and Honey</div>
       </header>
       <section class="hero">
-        <div><div class="big" id="big">—</div><div class="delta" id="delta"></div></div>
-        <div class="tiles" id="tiles"></div>
+        <div class="side"><b>99¢</b><span>printed, 1992</span></div>
+        <div class="now"><b id="big">—</b><span>per 22 fl oz, now</span></div>
+        <div class="side"><b id="cpi">—</b><span>99¢ + CPI</span></div>
       </section>
+      <div class="delta" id="delta"></div>
       <section class="chart">
         <div class="legend" id="legend"></div>
         <div class="plot" id="plot"></div>
       </section>
-      <section class="bar">
-        <div class="chips" id="chips"></div>
-        <div class="status"><span id="status"></span><button id="refresh">↻</button></div>
+      <section class="facts">
+        <div class="ft">Price Facts</div>
+        <div class="fs" id="fs"></div>
+        <div class="rule8"></div>
+        <div class="fcol"><span>Per 22 fl oz can</span><span>% of 99¢</span></div>
+        <div id="rows"></div>
+        <div class="rule8"></div>
+        <form id="sight" class="sight" autocomplete="off">
+          <input name="where" placeholder="where" maxlength="200" required>
+          <input name="price" placeholder="$" required inputmode="decimal" class="n">
+          <input name="oz" placeholder="oz" value="22" required inputmode="decimal" class="n">
+          <input name="count" placeholder="×" value="1" inputmode="numeric" class="n">
+          <input name="date" type="date" class="d">
+          <button>+</button>
+        </form>
+        <div class="foot"><span id="status"></span><button id="refresh" title="fetch now">↻</button></div>
       </section>
-      <div class="scroll"><table class="refs">
-        <thead><tr>
-          <th data-k="src"></th><th data-k="name">product</th><th data-k="where">where</th>
-          <th data-k="size" class="r">size</th><th data-k="cents" class="r">price</th>
-          <th data-k="bce" class="r">22oz</th><th data-k="seen" class="r">seen</th>
-        </tr></thead>
-        <tbody id="rows"></tbody>
-      </table></div>
-      <form id="sight" class="sight" autocomplete="off">
-        <input name="name" placeholder="flavor" required maxlength="200">
-        <input name="where" placeholder="where" maxlength="200">
-        <input name="price" placeholder="$" required inputmode="decimal" class="n">
-        <input name="oz" placeholder="oz" value="22" required inputmode="decimal" class="n">
-        <input name="count" placeholder="×" value="1" inputmode="numeric" class="n">
-        <input name="date" type="date" class="d">
-        <button>+</button>
-      </form>
     </div>
   </div>
-  <div class="rim"></div>
-</div>
+  <svg class="bottom" viewBox="0 0 400 40" aria-hidden="true">
+    <path d="M0 0H400V12A200 13 0 0 1 0 12Z" fill="#3fbfa9"/>
+    <path d="M0 12A200 13 0 0 0 400 12V17C398 24 391 28 380 29A180 11 0 0 1 20 29C9 28 2 24 0 17Z" fill="url(#gold)"/>
+    <path d="M0 0H400V17C398 24 391 28 380 29A180 11 0 0 1 20 29C9 28 2 24 0 17Z" fill="url(#shade)"/>
+  </svg>
+  <div class="ground"></div>
+</main>
 <div class="tip" id="tip"></div>
 <script src="/apps/arizona/app"></script>
 </body>

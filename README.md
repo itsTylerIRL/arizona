@@ -1,18 +1,19 @@
 # %arizona
 
-A live price index for AriZona iced tea, drawn on the can.
+What a can of AriZona Green Tea really costs, printed on the can. An inflation gauge.
 
-Every reference price the ship can reach is normalized to one 22 oz big can
-(price ÷ fl oz × 22). The index is the median of those, set against the 99¢
-printed on the can.
+Only the flagship Green Tea with Ginseng and Honey, in cans. Every price is normalized per fl oz
+to one 22 oz Big Can, so a can that shrinks still reads as a price rise. The headline is the median,
+set against the 99¢ printed on the can since 1992 and that 99¢ carried forward by CPI-U.
 
-| source | what | in the index |
+| source | what | counted |
 |---|---|---|
-| store | drinkarizona.com drinks collection (Shopify JSON): 12-packs, juice boxes, tall boys | in stock |
-| shelf | [Open Prices](https://prices.openfoodfacts.org) photographed price tags for AriZona barcodes (GS1 0613008 / 8718612), newest per barcode per shop | USD, last 365 days |
-| mine | prices you log from the form at the bottom | last 365 days |
+| store | drinkarizona.com green tea listings: the drinks collection plus the single-can bundle listing (Shopify JSON, fetched one at a time; Shopify 429s parallel requests) | in stock |
+| shelf | [Open Prices](https://prices.openfoodfacts.org) photographed shelf tags: AriZona (GS1 0613008) green tea with ginseng & honey, 15–24 oz, USD; newest per barcode per shop | last 365 days |
+| mine | prices you log from the Price Facts panel | last 365 days |
+| CPI | BLS CPI-U all items, CUUR0000SA0 (public v1 API); 1992 annual average 140.3 | baseline |
 
-Fetches every 6 hours (↻ fetches now). Index snapshots and every observed price are kept, so the chart grows over time.
+Fetches every 6 hours (↻ fetches now).
 
 ## dev
 
@@ -23,4 +24,4 @@ Fetches every 6 hours (↻ fetches now). Index snapshots and every observed pric
 |install our %arizona
 ```
 
-Owner-only JSON API under `/apps/arizona/api`: `GET /state`, `POST /refresh`, `POST /sighting {name where price oz count date?}`, `POST /sighting/del {key}`.
+Owner-only JSON API under `/apps/arizona/api`: `GET /state`, `POST /refresh`, `POST /sighting {where price oz count date?}`, `POST /sighting/del {key}`.

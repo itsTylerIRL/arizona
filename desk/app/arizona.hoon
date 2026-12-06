@@ -1,14 +1,17 @@
-::  arizona: a live price index for arizona iced tea.
+::  arizona: what a can of arizona green tea really costs, as an
+::  inflation gauge.
 ::
-::    every reference price we can reach, normalized to what one 22 oz
-::    big can costs (price / fl oz * 22), and the median of those is the
-::    index. the can still says 99¢; the index says what it really costs.
+::    only the flagship green tea with ginseng and honey, in cans. every
+::    price is normalized per fl oz to one 22 oz big can (price / fl oz
+::    * 22), so a can that shrinks still reads as a price rise. the
+::    index is the median; it is set against the 99¢ printed on the can
+::    since 1992, and that 99¢ carried forward by cpi-u.
 ::
-::      store     drinkarizona.com (shopify, /collections/drinks/products.json)
-::      crowd     open prices (prices.openfoodfacts.org): shelf tags people
-::                photographed, one ref per barcode per shop, newest wins
+::      store     drinkarizona.com green tea listings (shopify json)
+::      crowd     open prices (prices.openfoodfacts.org): photographed
+::                shelf tags, one ref per barcode per shop, newest wins
 ::      sighting  prices the owner logs by hand
-::      msrp      the 99¢ printed on the can (baseline, not in the median)
+::      cpi       bls cpi-u all items (CUUR0000SA0), monthly
 ::
 ::    owner-only json api under /apps/arizona/api:
 ::
@@ -34,9 +37,23 @@
       seen=@da
   ==
 +$  snap  [at=@da all=@ud store=@ud crowd=@ud sight=@ud n=@ud]
-+$  versioned-state  $%(state-0)
++$  versioned-state  $%(state-0 state-1)
 +$  state-0
   $:  %0
+      refs=(map @t ref)
+      hist=(map @t (map @da @ud))
+      index=(list snap)
+      codes=(list @t)
+      busy=@ud
+      timer=(unit @da)
+      last=@da
+      next=@ud
+      error=@t
+  ==
+::  state-1: green tea only, plus cpi
+::
++$  state-1
+  $:  %1
       refs=(map @t ref)
       hist=(map @t (map @da @ud))      ::  key -> observed prices
       index=(list snap)                ::  newest first
@@ -46,6 +63,7 @@
       last=@da
       next=@ud                         ::  sighting ids
       error=@t
+      cpi=(map @da @ud)                ::  month -> cpi-u * 1000
   ==
 +$  card  card:agent:gall
 ::
@@ -55,13 +73,17 @@
 ++  crowd-days  ~d365
 ++  store-url   'https://drinkarizona.com/collections/drinks/products.json?limit=250'
 ++  op-base     'https://prices.openfoodfacts.org/api/v1/'
-::  gs1 prefixes: ferolito vultaggio (us) and the eu licensee; the brand
-::  search also turns up hot sauce and peanut butter called arizona
-++  prefixes    `(list tape)`~["0613008" "8718612"]
+::  green tea listings outside the drinks collection (single cans)
+++  store-extra  `(list @t)`~['green-tea-20-oz-tall-boy' 'green-tea-22-oz-big-can']
+++  cpi-url     'https://api.bls.gov/publicAPI/v1/timeseries/data/CUUR0000SA0'
+++  cpi-1992    140.300                ::  cpi-u 1992 annual average * 1000
+::  ferolito vultaggio's gs1 prefix; the brand search also turns up hot
+::  sauce called arizona and the eu licensee's bottles
+++  prefix      "0613008"
 --
 ::
 %-  agent:dbug
-=|  state-0
+=|  state-1
 =*  state  -
 ^-  agent:gall
 =<
@@ -80,7 +102,19 @@
 ++  on-load
   |=  old=vase
   ^-  (quip card _this)
-  =.  state  !<(versioned-state old)
+  =/  o  !<(versioned-state old)
+  =.  state
+    ?-    -.o
+        %1  o
+    ::  keep only the owner's sightings; everything else refetches
+        %0
+      =/  mine=(map @t ref)
+        (my (skim ~(tap by refs.o) |=([k=@t r=ref] =(%sight src.r))))
+      =/  mh=(map @t (map @da @ud))
+        (my (skim ~(tap by hist.o) |=([k=@t *] (~(has by mine) k))))
+      =|  n=state-1
+      n(refs mine, hist mh, timer timer.o, next next.o)
+    ==
   ?^  timer  `this
   =/  t  (add now.bowl ~s3)
   :_  this(timer `t)
@@ -108,6 +142,13 @@
     =/  t  (add now.bowl every)
     =^  cards  state  refresh:hc
     [[[%pass /tick %arvo %b %wait t] cards] this(timer `t)]
+  ::
+      [%pace @ ~]
+    ?.  ?=([%behn %wake *] sign-arvo)  `this
+    =/  n  (slav %ud i.t.wire)
+    ?.  (lth n (lent store-extra))  `this
+    :_  this
+    [(listing:hc n)]~
   ::
       [%get *]
     ?.  ?=([%iris %http-response *] sign-arvo)  `this
@@ -138,13 +179,17 @@
 ::  fetching
 ::
 ++  refresh
-  ^-  (quip card state-0)
+  ^-  (quip card state-1)
   ?:  (gth busy 0)  `state
   =.  error  ''
-  :_  state(busy 2, codes ~)
+  ::  shopify answers 429 to parallel requests: its fetches go one by one,
+  ::  the collection first, then each listing in store-extra
+  :_  state(busy 3, codes ~)
   :~  (get /get/store store-url)
+      (get /get/cpi cpi-url)
       %+  get  /get/products
-      (cat 3 op-base 'products?brands__like=arizona&price_count__gte=1&size=100')
+      %^  cat  3  op-base
+      'products?brands__like=arizona&product_name__like=green&price_count__gte=1&size=100'
   ==
 ::
 ++  get
@@ -157,15 +202,24 @@
 ::
 ++  take
   |=  [=wire res=(unit json)]
-  ^-  (quip card state-0)
+  ^-  (quip card state-1)
   =.  busy  ?:(=(0 busy) 0 (dec busy))
   =.  state
     ?+  wire  state
       [%store ~]       (take-store res)
+      [%cpi ~]         (take-cpi res)
+      [%handle @ ~]    (take-handle res)
       [%products ~]    (take-products res)
       [%prices @ ~]    (take-prices i.t.wire res)
     ==
+  =/  chain=(list card)
+    ?+  wire  ~
+      [%store ~]     (next-listing 0)
+      [%handle @ ~]  (next-listing +((slav %ud i.t.wire)))
+    ==
+  =.  busy  (add busy (lent chain))
   =^  cards  state  fill
+  =.  cards  (weld chain cards)
   ?.  &(=(0 busy) ?=(~ codes))  [cards state]
   =.  last  now.bowl
   [cards snapshot]
@@ -173,7 +227,7 @@
 ::  +fill: keep up to max-busy barcode requests going
 ::
 ++  fill
-  ^-  (quip card state-0)
+  ^-  (quip card state-1)
   =|  cards=(list card)
   |-
   ?~  codes  [cards state]
@@ -202,6 +256,7 @@
     %-  ~(urn by refs)
     |=  [k=@t r=ref]
     ?.  =(%store src.r)  r
+    ?:  (lien store-extra |=(h=@t =(key.r (cat 3 'az:' h))))  r
     r(live |)
   =/  l=(list ref)  new
   |-
@@ -210,6 +265,34 @@
   =?  hist  |(?=(~ old) !=(cents.u.old cents.i.l))
     (add-hist key.i.l now.bowl cents.i.l)
   $(l t.l, refs (~(put by refs) key.i.l i.l))
+::
+::  +next-listing: wait a few seconds, then fetch listing n (+listing)
+::
+++  next-listing
+  |=  n=@ud
+  ^-  (list card)
+  ?.  (lth n (lent store-extra))  ~
+  [%pass /pace/(scot %ud n) %arvo %b %wait (add now.bowl ~s3)]~
+++  listing
+  |=  n=@ud
+  ^-  card
+  =/  h  (snag n store-extra)
+  (get /get/handle/(scot %ud n) (rap 3 'https://drinkarizona.com/products/' h '.json' ~))
+::
+::  a single listing: /products/<handle>.json = {product: {...}}
+::
+++  take-handle
+  |=  res=(unit json)
+  ^+  state
+  ?~  res  (fail 'store listing unreachable')
+  =/  r  (store-ref (field u.res 'product'))
+  ?~  r  (fail 'store listing unreadable')
+  ::  this endpoint carries no stock flag; a nonzero price means for sale
+  =.  live.u.r  &
+  =/  old  (~(get by refs) key.u.r)
+  =?  hist  |(?=(~ old) !=(cents.u.old cents.u.r))
+    (add-hist key.u.r now.bowl cents.u.r)
+  state(refs (~(put by refs) key.u.r u.r))
 ::
 ++  store-ref
   |=  p=json
@@ -225,14 +308,14 @@
   =/  [oz=@ud count=@ud]  (size title)
   ?:  =(0 oz)  ~
   =/  tt  (trip title)
-  =/  lo  (cass tt)
-  ::  partner brands the store also sells
-  ?:  (lien `(list tape)`~["ferrarelle" "sun-maid" "jumex"] |=(b=tape ?=(^ (find b lo))))  ~
   =/  cut  (find " | " tt)
+  ::  the flagship only: "Green Tea | 20 oz. Tall Boy / 12-pack" etc
+  ?~  cut  ~
+  ?.  =("green tea" (cass (scag u.cut tt)))  ~
   :-  ~
   :*  (cat 3 'az:' handle)
       %store
-      ?~(cut title (crip (scag u.cut tt)))
+      (crip (slag (add u.cut 3) tt))
       'drinkarizona.com'
       (cat 3 'https://drinkarizona.com/products/' handle)
       u.c
@@ -256,7 +339,10 @@
     |=  p=json
     =/  c  (str (field p 'code'))
     ?~  c  ~
-    ?.  (lien prefixes |=(x=tape =(x (scag 7 (trip u.c)))))  ~
+    ?.  =(prefix (scag 7 (trip u.c)))  ~
+    =/  n  (cass (trip (fall (str (field p 'product_name')) '')))
+    ?.  &(?=(^ (find "ginseng" n)) ?=(^ (find "honey" n)))  ~
+    ?:  (lien `(list tape)`~["diet" "zero" "decaf" "mix" "stix" "snack" "mandarin" "plum"] |=(b=tape ?=(^ (find b n))))  ~
     c
   state
 ::
@@ -294,6 +380,9 @@
     ?~  qty  0
     ?.  |(=('ml' qu) =('g' qu))  0
     (div (add (mul u.qty 100.000) 147.867) 295.735)
+  ::  cans only: tall boy through big can, us dollars
+  ?.  &((gte oz 150) (lte oz 240))  ~
+  ?.  =([%s 'USD'] (field p 'currency'))  ~
   =/  name
     =/  a  (fall (str (field prod 'product_name')) '')
     ?.  =('' a)  a
@@ -315,6 +404,25 @@
       &
       u.d
   ==
+::
+::  bls: Results.series[0].data[] = {year, period "M10", value "337.511"}
+::
+++  take-cpi
+  |=  res=(unit json)
+  ^+  state
+  =/  ss  (field (field (fall res ~) 'Results') 'series')
+  ?.  ?=([%a ^] ss)  (fail 'bls cpi unreachable')
+  =/  ds  (field i.p.ss 'data')
+  ?.  ?=([%a *] ds)  (fail 'bls cpi unreadable')
+  |-
+  ?~  p.ds  state
+  =*  d  i.p.ds
+  =/  y  (biff (str (field d 'year')) |=(t=@t (rush t dem)))
+  =/  m  (biff (str (field d 'period')) |=(t=@t (rush t ;~(pfix (just 'M') dem))))
+  =/  v  (biff (str (field d 'value')) |=(t=@t (bind (decimal (trip t) 3) head)))
+  ?.  &(?=(^ y) ?=(^ m) ?=(^ v))  $(p.ds t.p.ds)
+  ?.  &((gte u.m 1) (lte u.m 12))  $(p.ds t.p.ds)
+  $(p.ds t.p.ds, cpi (~(put by cpi) (year [[& u.y] u.m [1 0 0 0 ~]]) u.v))
 ::
 ++  add-hist
   |=  [k=@t at=@da c=@ud]
@@ -383,7 +491,7 @@
 ::
 ++  handle
   |=  [eyre-id=@ta req=inbound-request:eyre]
-  ^-  (quip card state-0)
+  ^-  (quip card state-1)
   =/  give  (cury give-simple-payload:app:server eyre-id)
   =/  rl  (parse-request-line:server url.request.req)
   ?.  authenticated.req
@@ -401,7 +509,7 @@
       [%$ ~]      [(give (ok 'text/html' (file /web/index/html))) state]
       [%app ~]    [(give (ok 'text/javascript' (file /web/app/js))) state]
       [%style ~]  [(give (ok 'text/css' (file /web/style/css))) state]
-      [%can ~]    [(give (ok 'image/svg+xml' (file /web/can/svg))) state]
+      [%icon ~]   [(give (ok 'image/png' (file /web/icon/png))) state]
   ::
       [%api %state ~]
     [(give (json-response:gen:server state-json)) state]
@@ -546,6 +654,11 @@
       last+?:(=(*@da last) ~ (sect last))
       next+?~(timer ~ (sect u.timer))
       busy+(numb (add busy (lent codes)))
+      cpi1992+(numb cpi-1992)
+      :-  %cpi
+      :-  %a
+      %+  turn  (sort ~(tap by cpi) |=([a=[@da @ud] b=[@da @ud]] (lth -.a -.b)))
+      |=([at=@da v=@ud] a+~[(sect at) (numb v)])
       error+s+error
       :-  %refs
       :-  %a

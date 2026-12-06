@@ -1,6 +1,6 @@
 :~  title+'AriZona'
-    info+'Live price index for AriZona iced tea: every reference price we can reach (drinkarizona.com, Open Prices shelf tags, your own sightings), normalized to one 22 oz big can, against the 99¢ on the can.'
-    color+0x3e.b8a4
+    info+'What a can of AriZona Green Tea really costs: store, shelf and your own prices per 22 fl oz, against the 99¢ on the can and 99¢ carried forward by CPI.'
+    color+0x3f.bfa9
     image+'https://raw.githubusercontent.com/itsTylerIRL/arizona/main/desk/web/icon.png'
     version+[0 1 0]
     website+'https://github.com/itsTylerIRL/arizona'
