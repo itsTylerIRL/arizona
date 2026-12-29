@@ -2,7 +2,7 @@
     info+'What a can of AriZona Green Tea really costs: store, shelf and your own prices per 22 fl oz, against the 99¢ on the can and 99¢ carried forward by CPI.'
     color+0x3f.bfa9
     image+'https://raw.githubusercontent.com/itsTylerIRL/arizona/main/desk/web/icon.png'
-    version+[0 1 0]
+    version+[0 1 1]
     website+'https://github.com/itsTylerIRL/arizona'
     license+'MIT'
     base+'arizona'

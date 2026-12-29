@@ -300,4 +300,5 @@ $('sight').onsubmit = async (e) => {
 
 new ResizeObserver(bloom).observe(document.querySelector('.body'));
 load();
-setInterval(load, 60000);
+setInterval(() => { if (!document.hidden) load(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });

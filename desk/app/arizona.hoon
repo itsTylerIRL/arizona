@@ -33,7 +33,7 @@
 ::      POST  /sighting          {name where price oz count date?}
 ::      POST  /sighting/del      {key}
 ::
-/+  default-agent, dbug, server
+/+  default-agent, dbug, server, fresh
 |%
 +$  ref
   $:  key=@t
@@ -883,7 +883,9 @@
 ++  handle
   |=  [eyre-id=@ta req=inbound-request:eyre]
   ^-  (quip card state-3)
-  =/  give  (cury give-simple-payload:app:server eyre-id)
+  =/  give
+    |=  p=simple-payload:http
+    (give-simple-payload:app:server eyre-id (~(send fresh bowl req) p))
   =/  rl  (parse-request-line:server url.request.req)
   =/  base=(unit @t)
     ?:  ?=([%apps %arizona *] site.rl)  `'/apps/arizona'
